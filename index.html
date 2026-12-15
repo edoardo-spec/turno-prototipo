@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Turno</title>
+<meta name="claude:search" content="Prototipo di un'app mobile che mette in contatto titolari di bar e ristoranti con personale a giornata. Si sceglie il ruolo, si esplora una mappa stilizzata con le persone disponibili in zona, si aprono profili con recensioni, si lascia una recensione e si vedono i modi per contattarle. Aspetto da app per telefono, verde scuro e arancio segnale. Tutti i dati sono di esempio.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Instrument+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<style>
+:root{
+  /* Idea: l'app come comanda di cucina. Carta fredda, inchiostro verde, arancio del passe. */
+  --ink:#10201c; --ink2:#3a4d47; --mute:#667772; --paper:#eef1ed; --card:#ffffff; --line:#d8dfd9;
+  --accent:#ff5a1f; --teal:#0f6b63; --tealsoft:#d5e9e5; --star:#e89f00; --ok:#1f8a4c; --okbg:#dcf1e3;
+  --f-display:"Bricolage Grotesque","Trebuchet MS",sans-serif;
+  --f-body:"Instrument Sans","Helvetica Neue",Arial,sans-serif;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
+input,textarea{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#stage{height:100%;display:grid;place-items:center;background:
+  radial-gradient(circle at 20% 10%,#dfe8e2 0,transparent 40%),radial-gradient(circle at 85% 90%,#f3dfd5 0,transparent 35%),var(--paper)}
+#shell{position:relative;width:100%;height:100%;background:var(--paper);overflow:hidden;display:flex;flex-direction:column}
+@media (min-width:520px){
+  #shell{width:392px;height:min(820px,calc(100% - 40px));border-radius:38px;box-shadow:0 0 0 10px #10201c,0 30px 80px rgba(16,32,28,.35)}
+}
+
+/* --- Benvenuto --- */
+.welcome{flex:1;display:flex;flex-direction:column;padding:28px 22px 22px;background:var(--ink);color:#fff;position:relative;overflow:auto}
+.brand{display:flex;align-items:center;gap:8px;font-family:var(--f-display);font-weight:800;font-size:26px;letter-spacing:-.02em}
+.brand i{width:12px;height:12px;border-radius:50%;background:var(--accent);display:inline-block}
+.welcome h1{font-size:44px;line-height:1;font-weight:800;letter-spacing:-.03em;margin:56px 0 14px}
+.welcome h1 em{font-style:normal;color:var(--accent)}
+.welcome p.lead{color:#bcd0ca;max-width:30ch;margin:0 0 28px;font-size:16px}
+.tickets{display:grid;gap:12px;margin-top:auto}
+.ticket{position:relative;text-align:left;background:#f6f4ee;color:var(--ink);border-radius:14px;padding:16px 18px 16px 18px;display:grid;gap:2px;transition:transform .15s}
+.ticket:active{transform:scale(.985)}
+.ticket::before,.ticket::after{content:"";position:absolute;top:50%;width:14px;height:14px;border-radius:50%;background:var(--ink);transform:translateY(-50%)}
+.ticket::before{left:-7px}.ticket::after{right:-7px}
+.ticket small{font-size:11px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.ticket strong{font-family:var(--f-display);font-size:22px;font-weight:800;letter-spacing:-.01em}
+.ticket span{color:var(--ink2);font-size:14px}
+.sample{margin-top:18px;font-size:12px;color:#8fa8a1;text-align:center}
+
+/* --- Struttura app --- */
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 10px}
+.topbar .brand{font-size:22px;color:var(--ink)}
+.topbar .brand i{width:10px;height:10px}
+.rolepill{display:flex;align-items:center;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:999px;padding:6px 12px;font-weight:600;font-size:13px}
+.main{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
+.tabbar{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;background:var(--card);border-top:1px solid var(--line);padding:6px 6px 10px}
+.tab{display:grid;justify-items:center;gap:2px;padding:6px 0;font-size:11.5px;font-weight:600;color:var(--mute);border-radius:12px}
+.tab svg{width:22px;height:22px}
+.tab[aria-selected="true"]{color:var(--ink)}
+.tab[aria-selected="true"] svg{color:var(--accent)}
+
+/* --- Filtri --- */
+.filters{display:grid;gap:8px;padding:0 0 10px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:2px 16px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:7px 13px;border-radius:999px;background:var(--card);border:1px solid var(--line);font-weight:600;font-size:13.5px;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.row2{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:0 16px}
+.seg{display:flex;background:#dfe6e1;border-radius:10px;padding:3px}
+.seg button{padding:5px 11px;border-radius:8px;font-weight:600;font-size:13px;color:var(--ink2)}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px rgba(16,32,28,.15)}
+.switch{display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px}
+.switch .track{width:38px;height:22px;border-radius:999px;background:#c3cec8;position:relative;transition:background .15s}
+.switch .track::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:transform .15s}
+.switch[aria-checked="true"] .track{background:var(--teal)}
+.switch[aria-checked="true"] .track::after{transform:translateX(16px)}
+
+/* --- Mappa --- */
+.mapwrap{flex:1;min-height:0;position:relative;background:#e3e9e1;container-type:size;display:grid;place-items:center;overflow:hidden}
+.mapbox{position:relative;width:min(100cqw,calc(100cqh*.714286));aspect-ratio:400/560}
+.mapbox>svg{position:absolute;inset:0;width:100%;height:100%}
+.pin{position:absolute;width:38px;height:38px;margin:-19px 0 0 -19px;border-radius:50%;background:var(--card);border:3px solid #9aa9a3;font-family:var(--f-display);font-weight:800;font-size:12.5px;display:grid;place-items:center;box-shadow:0 3px 8px rgba(16,32,28,.25);transition:transform .15s}
+.pin.on{border-color:var(--ok)}
+.pin[aria-pressed="true"]{background:var(--accent);border-color:var(--ink);transform:scale(1.25);z-index:5}
+.maplabel{position:absolute;left:12px;top:12px;background:rgba(255,255,255,.92);border-radius:999px;padding:5px 11px;font-size:12px;font-weight:600;display:flex;gap:6px;align-items:center}
+.maplabel b{color:var(--teal)}
+.preview{position:absolute;left:12px;right:12px;bottom:12px;background:var(--card);border-radius:18px;padding:12px;display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;box-shadow:0 10px 30px rgba(16,32,28,.28);text-align:left;z-index:1000}
+.maplabel{z-index:1000}
+.mapbox.real{width:100%;height:100%;aspect-ratio:auto;isolation:isolate}
+.lpin{background:none;border:0}
+.lpin .pin{position:relative;margin:0}
+.leaflet-container{font-family:var(--f-body);background:#e3e9e1}
+#lmap-holder{position:absolute;left:-9999px;top:0;width:390px;height:546px}
+#lmap{width:100%;height:100%}
+.sampletag{position:absolute;right:12px;top:12px;font-size:11px;font-weight:600;color:var(--ink2);background:rgba(255,255,255,.85);padding:4px 9px;border-radius:999px}
+
+/* --- Elementi comuni --- */
+.avatar{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;font-family:var(--f-display);font-weight:800;font-size:16px;flex:none}
+.avatar.lg{width:72px;height:72px;font-size:26px}
+.name{font-family:var(--f-display);font-weight:700;font-size:17px;letter-spacing:-.01em}
+.sub{color:var(--ink2);font-size:13.5px}
+.rate{font-weight:700}
+.star{color:var(--star)}
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:3px 9px;font-size:12px;font-weight:700;background:#e5eae6;color:var(--ink2)}
+.pill.ok{background:var(--okbg);color:#14663a}
+.pill i{width:7px;height:7px;border-radius:50%;background:currentColor;display:inline-block}
+.list{flex:1;min-height:0;overflow:auto;padding:0 16px 16px;display:grid;gap:10px;align-content:start}
+.wcard{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;background:var(--card);border-radius:16px;padding:12px;text-align:left;border:1px solid var(--line)}
+.meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin-top:4px;font-size:13px}
+.price{font-family:var(--f-display);font-weight:800;font-size:18px;text-align:right}
+.price small{display:block;font-family:var(--f-body);font-weight:500;font-size:11.5px;color:var(--mute)}
+.btn{display:inline-flex;justify-content:center;align-items:center;gap:8px;border-radius:14px;padding:13px 18px;font-weight:700;font-size:15.5px}
+.btn.primary{background:var(--accent);color:var(--ink)}
+.btn.dark{background:var(--ink);color:#fff}
+.btn.ghost{background:var(--card);border:1px solid var(--line)}
+.btn.block{width:100%}
+
+/* --- Profilo --- */
+.overlay{position:absolute;inset:0;background:var(--paper);display:flex;flex-direction:column;z-index:20;animation:up .22s ease-out}
+@keyframes up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
+.ohead{display:flex;align-items:center;gap:10px;padding:14px 16px}
+.back{width:38px;height:38px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:grid;place-items:center}
+.obody{flex:1;min-height:0;overflow:auto;padding:0 16px 18px;display:grid;gap:14px;align-content:start}
+.hero{display:grid;grid-template-columns:auto 1fr;gap:14px;align-items:center}
+.hero h2{font-size:26px;font-weight:800;letter-spacing:-.02em}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center}
+.stat b{display:block;font-family:var(--f-display);font-size:20px;font-weight:800}
+.stat span{font-size:12px;color:var(--mute)}
+.sec h3{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:8px;font-family:var(--f-body);font-weight:700}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.exp{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px dashed var(--line)}
+.exp:last-child{border:0}
+.days{display:flex;gap:6px}
+.day{flex:1;text-align:center;padding:7px 0;border-radius:10px;font-size:12px;font-weight:700;background:#e5eae6;color:#8a9a94}
+.day.y{background:var(--teal);color:#fff}
+.review{padding:10px 0;border-bottom:1px dashed var(--line)}
+.review:last-child{border:0}
+.review .top{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.review p{margin:4px 0 0}
+.cta{padding:12px 16px 16px;background:var(--card);border-top:1px solid var(--line);display:flex;gap:10px}
+.form{display:grid;gap:10px;margin-top:10px}
+.form textarea,.form input[type=text],.msgform input{width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;resize:vertical}
+.starpick{display:flex;gap:4px}
+.starpick button{font-size:30px;line-height:1;color:#c9d2cd}
+.starpick button.f{color:var(--star)}
+
+/* --- Sheet e toast --- */
+.scrim{position:absolute;inset:0;background:rgba(16,32,28,.5);z-index:30;display:flex;align-items:flex-end;animation:fade .18s}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+.sheet{background:var(--card);border-radius:24px 24px 0 0;padding:18px 18px 22px;width:100%;display:grid;gap:12px;animation:up .22s ease-out;max-height:88%;overflow:auto}
+.sheet h3{font-size:24px;font-weight:800;letter-spacing:-.02em}
+.grab{width:42px;height:4px;border-radius:2px;background:#cdd6d1;justify-self:center}
+.feat{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+.feat li{display:flex;gap:10px;align-items:flex-start}
+.feat li::before{content:"";flex:none;width:18px;height:18px;border-radius:50%;background:var(--teal) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18'%3E%3Cpath d='M5 9.5l2.5 2.5L13 6.5' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");margin-top:1px}
+.priceline{display:flex;align-items:baseline;gap:6px}
+.priceline b{font-family:var(--f-display);font-size:38px;font-weight:800;letter-spacing:-.03em}
+.contactrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.number{font-family:var(--f-display);font-size:22px;font-weight:700;letter-spacing:.02em}
+.toast{position:absolute;left:16px;right:16px;bottom:84px;z-index:50;background:var(--ink);color:#fff;border-radius:14px;padding:12px 14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.3);animation:up .2s}
+.chatlog{display:grid;gap:8px;min-height:160px;max-height:280px;overflow:auto;align-content:start;padding:2px}
+.bubble{max-width:82%;padding:9px 12px;border-radius:16px;font-size:14.5px}
+.bubble.me{justify-self:end;background:var(--ink);color:#fff;border-bottom-right-radius:4px}
+.bubble.them{justify-self:start;background:#e5eae6;border-bottom-left-radius:4px}
+.msgform{display:flex;gap:8px}
+.tagopt{font-size:11px;font-weight:700;background:var(--tealsoft);color:var(--teal);padding:2px 8px;border-radius:999px;margin-left:6px;vertical-align:middle}
+
+/* --- Vista lavoratore --- */
+.reqs{display:grid;gap:10px}
+.req{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:grid;gap:8px;border-left:6px solid var(--accent)}
+.req.done{border-left-color:var(--ok)}
+.req.no{opacity:.55;border-left-color:#aab6b0}
+.req .top{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.req .acts{display:flex;gap:8px}
+.req .acts .btn{padding:9px 14px;font-size:14px;flex:1}
+.pad{padding:0 16px 16px;display:grid;gap:12px;overflow:auto;flex:1;min-height:0;align-content:start}
+.empty{padding:18px;text-align:center;color:var(--mute)}
+</style>
+</head>
+<body>
+<div id="stage"><div id="shell"></div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script>
+/* ---------- Dati di esempio ---------- */
+const CENTER={x:200,y:300},KM=55;
+const WORKERS=[
+{id:1,name:"Giulia R.",role:"Cameriera",zone:"Navigli",x:180,y:330,rate:11,years:6,langs:["Italiano","Inglese"],today:true,days:[1,1,0,1,1,1,0],bio:"Sala e dehors, abituata ai turni del sabato sera. Puntuale e a suo agio con i clienti stranieri.",phone:"+39 351 000 0101",exp:[["Osteria del Ponte","Cameriera","2022 – oggi"],["Caffè Lumière","Cameriera","2019 – 2022"]],rev:[["Osteria del Ponte",5,"Affidabile e veloce, la chiamiamo ogni volta che manca qualcuno in sala.","2 settimane fa"],["Bar Aurora",5,"Arrivata in anticipo e già autonoma dopo dieci minuti.","2 mesi fa"],["Hotel Meridiano",4,"Brava con i clienti, un po’ lenta sulle comande scritte.","4 mesi fa"]]},
+{id:2,name:"Marco T.",role:"Cuoco",zone:"Isola",x:215,y:150,rate:16,years:12,langs:["Italiano"],today:true,days:[1,1,1,1,1,0,0],bio:"Cucina di linea e partita dei primi. Ha guidato la brigata in due locali da 80 coperti.",phone:"+39 351 000 0102",exp:[["Trattoria Le Cinque Vie","Capopartita","2018 – oggi"],["Trattoria San Gottardo","Cuoco","2013 – 2018"]],rev:[["Trattoria Le Cinque Vie",5,"Pulito, preciso, tiene i tempi anche nelle serate piene.","1 mese fa"],["Trattoria San Gottardo",5,"Lo richiamerei domani. Nessun errore sulle allergie.","3 mesi fa"]]},
+{id:3,name:"Aisha K.",role:"Barista",zone:"Porta Venezia",x:265,y:270,rate:10,years:3,langs:["Italiano","Inglese","Francese"],today:false,days:[0,1,1,1,0,1,1],bio:"Colazioni e aperitivi. Latte art e cassa senza problemi.",phone:"+39 351 000 0103",exp:[["Caffè Lumière","Barista","2023 – oggi"],["Bar Aurora","Aiuto barista","2022 – 2023"]],rev:[["Caffè Lumière",5,"Ottima al banco, i clienti abituali la cercano.","3 settimane fa"],["Bar Aurora",4,"Molto gentile, deve ancora prendere velocità nell’ora di punta.","5 mesi fa"]]},
+{id:4,name:"Luca B.",role:"Pizzaiolo",zone:"Città Studi",x:320,y:200,rate:15,years:9,langs:["Italiano","Spagnolo"],today:true,days:[0,1,1,1,1,1,1],bio:"Impasti a lunga lievitazione e forno a legna. Disponibile anche per i turni del fine settimana.",phone:"+39 351 000 0104",exp:[["Pizzeria Vesuvio Due","Pizzaiolo","2019 – oggi"],["Forno Santa Lucia","Aiuto pizzaiolo","2015 – 2019"]],rev:[["Pizzeria Vesuvio Due",5,"Il forno con lui non si ferma mai. Impasto sempre costante.","1 settimana fa"],["Osteria del Ponte",4,"Bravo, ha chiesto di cambiare i tempi di lievitazione e aveva ragione.","2 mesi fa"]]},
+{id:5,name:"Sofia M.",role:"Aiuto cuoca",zone:"Porta Romana",x:190,y:380,rate:12,years:2,langs:["Italiano","Inglese"],today:true,days:[1,1,1,0,0,1,1],bio:"Preparazioni, mise en place e impiattamento. Cerca esperienza in cucine con carta stagionale.",phone:"+39 351 000 0105",exp:[["Hotel Meridiano","Aiuto cuoca","2024 – oggi"]],rev:[["Hotel Meridiano",5,"Impara in fretta e non serve ripeterle le cose due volte.","1 mese fa"],["Ristorante Le Cinque Vie",4,"Ottima base, la rivedremmo volentieri.","3 mesi fa"]]},
+{id:6,name:"Davide C.",role:"Lavapiatti",zone:"NoLo",x:300,y:110,rate:9,years:4,langs:["Italiano"],today:true,days:[1,1,1,1,1,1,1],bio:"Disponibile su turni serali e festivi. Organizzato e senza ritardi.",phone:"+39 351 000 0106",exp:[["Trattoria Le Cinque Vie","Plonge","2022 – oggi"],["Hotel Meridiano","Plonge","2021 – 2022"]],rev:[["Trattoria Le Cinque Vie",5,"Mai un ritardo, la cucina resta in ordine anche il sabato.","2 settimane fa"],["Bar Aurora",5,"Sempre disponibile all’ultimo minuto.","2 mesi fa"]]},
+{id:7,name:"Elena P.",role:"Cameriera",zone:"Brera",x:150,y:230,rate:12,years:5,langs:["Italiano","Inglese","Spagnolo"],today:true,days:[1,1,1,1,0,1,0],bio:"Servizio al tavolo e abbinamento vini di base. Esperienza con eventi e banchetti.",phone:"+39 351 000 0107",exp:[["Hotel Meridiano","Cameriera di sala","2021 – oggi"],["Ristorante Le Cinque Vie","Cameriera","2019 – 2021"]],rev:[["Hotel Meridiano",5,"Elegante e calma anche con i gruppi grandi.","1 mese fa"],["Caffè Lumière",4,"Molto professionale, disponibile solo sere infrasettimanali.","4 mesi fa"]]},
+{id:8,name:"Karim H.",role:"Cuoco",zone:"Lambrate",x:350,y:300,rate:14,years:7,langs:["Arabo","Italiano","Francese"],today:false,days:[1,0,1,1,1,1,0],bio:"Cucina mediterranea e grigliata. Disponibile dalla prossima settimana.",phone:"+39 351 000 0108",exp:[["Forno Santa Lucia","Cuoco","2020 – oggi"],["Osteria del Ponte","Aiuto cuoco","2017 – 2020"]],rev:[["Forno Santa Lucia",5,"Costante e preciso con le porzioni. Ottimo il lavoro sui costi.","3 settimane fa"],["Osteria del Ponte",4,"Solido, un po’ riservato ma si fa capire.","6 mesi fa"]]},
+{id:9,name:"Chiara V.",role:"Barista",zone:"Navigli",x:120,y:400,rate:10,years:4,langs:["Italiano","Inglese"],today:true,days:[1,1,1,0,1,1,1],bio:"Cocktail classici e servizio veloce di aperitivi. Esperienza con casse e pagamenti digitali.",phone:"+39 351 000 0109",exp:[["Bar Aurora","Barista","2022 – oggi"],["Caffè Lumière","Barista","2020 – 2022"]],rev:[["Bar Aurora",5,"Gestisce da sola il banco all’ora dell’aperitivo.","2 settimane fa"],["Hotel Meridiano",5,"Cordiale, precisa con la cassa.","2 mesi fa"],["Caffè Lumière",4,"Affidabile, ha bisogno di indicazioni solo sui menu nuovi.","5 mesi fa"]]},
+{id:10,name:"Matteo G.",role:"Cameriere",zone:"Centro",x:205,y:275,rate:11,years:1,langs:["Italiano","Inglese"],today:true,days:[1,1,1,1,1,1,1],bio:"Primo anno di sala, molta voglia di fare turni extra. Presta attenzione ai dettagli.",phone:"+39 351 000 0110",exp:[["Caffè Lumière","Cameriere","2025 – oggi"]],rev:[["Caffè Lumière",4,"Volenteroso e puntuale, in crescita.","3 settimane fa"]]},
+{id:11,name:"Nadia S.",role:"Aiuto cuoca",zone:"Garibaldi",x:130,y:170,rate:12,years:3,langs:["Italiano","Inglese"],today:false,days:[0,0,1,1,1,1,1],bio:"Cucina fredda e dolci. Disponibile da giovedì.",phone:"+39 351 000 0111",exp:[["Ristorante Le Cinque Vie","Aiuto cuoca","2023 – oggi"]],rev:[["Ristorante Le Cinque Vie",5,"Ottima su antipasti e dolci, molto ordinata.","1 mese fa"],["Hotel Meridiano",4,"Affidabile, ottima con le preparazioni.","4 mesi fa"]]},
+{id:12,name:"Paolo F.",role:"Pizzaiolo",zone:"Lorenteggio",x:60,y:330,rate:14,years:8,langs:["Italiano"],today:true,days:[1,1,1,1,1,1,0],bio:"Pizza al piatto e al taglio. Può guidare un forno anche da solo.",phone:"+39 351 000 0112",exp:[["Forno Santa Lucia","Pizzaiolo","2019 – oggi"]],rev:[["Forno Santa Lucia",5,"Tiene il ritmo di 120 pizze a sera, senza scuse.","2 settimane fa"],["Pizzeria Vesuvio Due",4,"Bravo, a volte troppo ottimista sui tempi.","3 mesi fa"]]}
+];
+const ROLES=["Tutti","Cameriere","Cuoco","Aiuto cuoco","Barista","Pizzaiolo","Lavapiatti"];
+const SOFT=["#d5e9e5","#ffe0d3","#e6e2f3","#fbefc9","#dbe8f5"];
+const DAYS=["Lun","Mar","Mer","Gio","Ven","Sab","Dom"];
+const REQUESTS=[
+{id:1,venue:"Trattoria Il Girasole",role:"Cameriera",when:"Stasera, 19:00 – 23:30",pay:55,dist:"1,2 km",state:"new"},
+{id:2,venue:"Bar Aurora",role:"Barista",when:"Domani, 06:30 – 12:30",pay:60,dist:"0,8 km",state:"new"}
+];
+
+/* ---------- Stato ---------- */
+const S={role:null,tab:"map",roleFilter:"Tutti",radius:2,onlyToday:false,sel:null,sub:false,profile:null,sheet:null,form:false,stars:0,chat:[],toast:""};
+const me=()=>WORKERS[0];
+
+/* ---------- Utilità ---------- */
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const dist=w=>Math.hypot(w.x-CENTER.x,w.y-CENTER.y)/KM;
+const km=d=>d.toFixed(1).replace(".",",")+" km";
+const avg=w=>w.rev.reduce((a,r)=>a+r[1],0)/w.rev.length;
+const rating=w=>avg(w).toFixed(1).replace(".",",");
+const initials=n=>n.split(" ").map(p=>p[0]).join("").replace(".","");
+const roleMatch=(w,f)=>f==="Tutti"||w.role.toLowerCase().startsWith(f.toLowerCase().slice(0,6));
+const visible=()=>WORKERS.filter(w=>roleMatch(w,S.roleFilter)&&dist(w)<=S.radius&&(!S.onlyToday||w.today));
+const av=(w,c="")=>`<div class="avatar ${c}" style="background:${SOFT[w.id%SOFT.length]}">${esc(initials(w.name))}</div>`;
+const ic={
+ map:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+ list:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>',
+ user:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
+ inbox:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/></svg>',
+ back:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
+ chev:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>'
+};
+function toast(t){S.toast=t;draw();clearTimeout(toast._t);toast._t=setTimeout(()=>{S.toast="";draw()},2400)}
+
+/* ---------- Mappa stilizzata ---------- */
+function mapSVG(){
+ const r=S.radius*KM;
+ return `<svg viewBox="0 0 400 560" aria-hidden="true">
+ <rect width="400" height="560" fill="#e3e9e1"/>
+ <g stroke="#d3dcd2" stroke-width="1">${Array.from({length:11},(_,i)=>`<path d="M${i*40} 0V560"/>`).join("")}${Array.from({length:15},(_,i)=>`<path d="M0 ${i*40}H400"/>`).join("")}</g>
+ <g fill="#cfe3c8"><rect x="28" y="38" width="96" height="70" rx="14"/><rect x="288" y="428" width="86" height="64" rx="14"/><rect x="172" y="62" width="64" height="40" rx="12"/><rect x="40" y="470" width="70" height="56" rx="12"/></g>
+ <path d="M-10 470C90 436 160 506 250 474S380 442 410 452" fill="none" stroke="#bcd9d6" stroke-width="13" stroke-linecap="round"/>
+ <g fill="none" stroke="#fff" stroke-linecap="round"><path d="M-10 120L410 162" stroke-width="9"/><path d="M62 -10L122 570" stroke-width="8"/><path d="M-10 402C150 382 250 424 410 362" stroke-width="9"/><path d="M302 -10L258 570" stroke-width="8"/><circle cx="200" cy="290" r="150" stroke-width="6"/><path d="M-10 240L410 330" stroke-width="5"/></g>
+ <g font-family="Instrument Sans,Arial" font-size="9.5" font-weight="700" letter-spacing="1.6" fill="#7e8f89"><text x="150" y="96">BRERA</text><text x="195" y="136">ISOLA</text><text x="262" y="96">NOLO</text><text x="280" y="260">P. VENEZIA</text><text x="150" y="352">NAVIGLI</text><text x="160" y="420">P. ROMANA</text><text x="300" y="200">CITTÀ STUDI</text><text x="330" y="330">LAMBRATE</text><text x="22" y="318">LORENTEGGIO</text><text x="100" y="164">GARIBALDI</text></g>
+ <circle cx="${CENTER.x}" cy="${CENTER.y}" r="${r}" fill="#0f6b63" fill-opacity=".07" stroke="#0f6b63" stroke-width="1.6" stroke-dasharray="5 5"/>
+ <circle cx="${CENTER.x}" cy="${CENTER.y}" r="14" fill="#0f6b63" fill-opacity=".18"/><circle cx="${CENTER.x}" cy="${CENTER.y}" r="6.5" fill="#0f6b63" stroke="#fff" stroke-width="3"/>
+ </svg>`;
+}
+
+/* ---------- Mappa reale (se raggiungibile), altrimenti mappa disegnata ---------- */
+const MAP={mode:"svg",map:null,layer:null,circle:null,el:null,holder:null,lastR:null,ok:false};
+const ORIGIN={lat:45.4642,lng:9.19};
+function ll(w){
+ const lat=ORIGIN.lat-(w.y-CENTER.y)/KM/111.32;
+ const lng=ORIGIN.lng+(w.x-CENTER.x)/KM/(111.32*Math.cos(ORIGIN.lat*Math.PI/180));
+ return [lat,lng];
+}
+function initReal(){
+ if(!window.L)return;
+ try{
+  const holder=document.createElement("div");holder.id="lmap-holder";holder.innerHTML='<div id="lmap"></div>';
+  document.body.appendChild(holder);
+  MAP.holder=holder;MAP.el=holder.firstChild;
+  const m=L.map(MAP.el,{zoomControl:false,center:[ORIGIN.lat,ORIGIN.lng],zoom:13});
+  MAP.map=m;
+  const t=L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"});
+  t.on("tileload",()=>{if(!MAP.ok){MAP.ok=true;MAP.mode="real";draw()}});
+  t.addTo(m);
+  MAP.layer=L.layerGroup().addTo(m);
+  L.circleMarker([ORIGIN.lat,ORIGIN.lng],{radius:7,color:"#fff",weight:3,fillColor:"#0f6b63",fillOpacity:1,interactive:false}).addTo(m);
+ }catch(e){MAP.map=null}
+}
+function syncReal(){
+ const box=shell.querySelector(".mapbox.real");if(!box||!MAP.map)return;
+ if(MAP.el.parentNode!==box)box.appendChild(MAP.el);
+ MAP.map.invalidateSize({animate:false});
+ MAP.layer.clearLayers();
+ visible().forEach(w=>{
+  const icon=L.divIcon({className:"lpin",html:`<button class="pin ${w.today?"on":""}" aria-pressed="${S.sel===w.id}" aria-label="${esc(w.name)}, ${esc(w.role)}">${esc(initials(w.name))}</button>`,iconSize:[38,38],iconAnchor:[19,19]});
+  const mk=L.marker(ll(w),{icon,keyboard:false,zIndexOffset:S.sel===w.id?1000:0});
+  mk.on("click",()=>{S.sel=S.sel===w.id?null:w.id;draw()});
+  mk.addTo(MAP.layer);
+ });
+ if(MAP.circle)MAP.circle.remove();
+ MAP.circle=L.circle([ORIGIN.lat,ORIGIN.lng],{radius:S.radius*1000,color:"#0f6b63",weight:1.6,dashArray:"5 5",fillColor:"#0f6b63",fillOpacity:.07,interactive:false}).addTo(MAP.map);
+ if(MAP.lastR!==S.radius){MAP.map.fitBounds(MAP.circle.getBounds(),{padding:[24,24],animate:false});MAP.lastR=S.radius}
+}
+
+/* ---------- Viste ---------- */
+function welcome(){
+ return `<div class="welcome">
+  <div class="brand"><i></i>turno</div>
+  <h1>Personale a giornata, <em>vicino a te.</em></h1>
+  <p class="lead">Bar, ristoranti e hotel trovano in pochi minuti chi può coprire un turno. Chi lavora in sala e in cucina trova giornate di lavoro.</p>
+  <div class="tickets">
+   <button class="ticket" data-act="role" data-v="owner"><small>Titolare</small><strong>Cerco personale</strong><span>Mappa, profili e recensioni di chi è libero oggi</span></button>
+   <button class="ticket" data-act="role" data-v="worker"><small>Lavoratore</small><strong>Cerco lavoro</strong><span>Ricevi richieste dai locali della tua zona, gratis</span></button>
+  </div>
+  <div class="sample">Prototipo dimostrativo · dati di esempio</div>
+ </div>`;
+}
+function topbar(){
+ return `<div class="topbar"><div class="brand"><i></i>turno</div>
+ <button class="rolepill" data-act="switch" aria-label="Cambia ruolo">${S.role==="owner"?"Titolare":"Lavoratore"} ${ic.chev}</button></div>`;
+}
+function filters(){
+ return `<div class="filters">
+  <div class="chips" role="group" aria-label="Ruolo">${ROLES.map(r=>`<button class="chip" aria-pressed="${S.roleFilter===r}" data-act="rf" data-v="${r}">${r}</button>`).join("")}</div>
+  <div class="row2">
+   <div class="seg" role="group" aria-label="Raggio">${[1,2,5].map(k=>`<button aria-pressed="${S.radius===k}" data-act="rad" data-v="${k}">${k} km</button>`).join("")}</div>
+   <button class="switch" role="switch" aria-checked="${S.onlyToday}" data-act="today"><span class="track"></span>Liberi oggi</button>
+  </div></div>`;
+}
+function ownerMap(){
+ const vis=visible(),sel=WORKERS.find(w=>w.id===S.sel&&vis.includes(w));
+ return `${filters()}<div class="mapwrap"><div class="mapbox ${MAP.mode==="real"?"real":""}">${MAP.mode==="real"?"":mapSVG()}
+  ${MAP.mode==="real"?"":vis.map(w=>`<button class="pin ${w.today?"on":""}" style="left:${w.x/4}%;top:${w.y/5.6}%" aria-pressed="${S.sel===w.id}" aria-label="${esc(w.name)}, ${esc(w.role)}" data-act="pin" data-v="${w.id}">${esc(initials(w.name))}</button>`).join("")}
+  </div>
+  <div class="maplabel"><b>${vis.length}</b> ${vis.length===1?"persona":"persone"} nel raggio</div>
+  ${sel?`<button class="preview" data-act="open" data-v="${sel.id}">${av(sel)}<div><div class="name">${esc(sel.name)}</div><div class="sub">${esc(sel.role)} · ${esc(sel.zone)}</div><div class="meta"><span><span class="star">★</span> <b>${rating(sel)}</b> (${sel.rev.length})</span><span>${km(dist(sel))}</span><span class="pill ${sel.today?"ok":""}"><i></i>${sel.today?"Libero oggi":"Da domani"}</span></div></div><div class="price">${sel.rate} €<small>all’ora</small></div></button>`:""}
+ </div>`;
+}
+function wcard(w){
+ return `<button class="wcard" data-act="open" data-v="${w.id}">${av(w)}<div><div class="name">${esc(w.name)}</div><div class="sub">${esc(w.role)} · ${esc(w.zone)}</div>
+ <div class="meta"><span><span class="star">★</span> <b>${rating(w)}</b> (${w.rev.length})</span><span>${km(dist(w))}</span><span class="pill ${w.today?"ok":""}"><i></i>${w.today?"Libero oggi":"Da domani"}</span></div></div>
+ <div class="price">${w.rate} €<small>all’ora</small></div></button>`;
+}
+function ownerList(){
+ const v=visible().sort((a,b)=>dist(a)-dist(b));
+ return `${filters()}<div class="list">${v.length?v.map(wcard).join(""):'<div class="empty">Nessuna persona con questi filtri. Allarga il raggio.</div>'}</div>`;
+}
+function ownerAccount(){
+ return `<div class="pad"><div class="panel"><div class="sub">Il tuo locale</div><div class="name">Trattoria Il Girasole</div></div>
+ <div class="panel" style="display:grid;gap:10px">
+  <div style="display:flex;justify-content:space-between;align-items:center"><div class="name">Abbonamento titolare</div><span class="pill ${S.sub?"ok":""}">${S.sub?"Attivo":"Non attivo"}</span></div>
+  <div class="priceline"><b>2 €</b><span class="sub">al mese</span></div>
+  <ul class="feat"><li>Contatti diretti di tutto il personale</li><li>Recensioni e storico dei lavoratori</li><li>Disdici quando vuoi</li></ul>
+  <button class="btn ${S.sub?"ghost":"primary"} block" data-act="subtoggle">${S.sub?"Disattiva (demo)":"Attiva abbonamento (demo)"}</button>
+ </div>
+ <div class="sub" style="text-align:center">Nell’app reale il pagamento passa da App Store e Google Play.</div></div>`;
+}
+function workerHome(){
+ const w=me();
+ return `<div class="pad">
+  <div class="panel" style="display:grid;gap:10px"><div style="display:flex;gap:12px;align-items:center">${av(w)}<div><div class="name">${esc(w.name)}</div><div class="sub">${esc(w.role)} · ${esc(w.zone)}</div></div></div>
+  <button class="switch" role="switch" aria-checked="${w.today}" data-act="myavail"><span class="track"></span>Disponibile oggi</button>
+  <div class="sub">I titolari vicino a te vedono questo stato sulla mappa.</div></div>
+  <div class="sec"><h3>Richieste ricevute</h3><div class="reqs">${REQUESTS.map(r=>`
+   <div class="req ${r.state==="ok"?"done":r.state==="no"?"no":""}">
+    <div class="top"><div><div class="name">${esc(r.venue)}</div><div class="sub">${esc(r.role)} · ${esc(r.when)}</div></div><div class="price">${r.pay} €<small>${r.dist}</small></div></div>
+    ${r.state==="new"?`<div class="acts"><button class="btn dark" data-act="req" data-v="${r.id}:ok">Accetta</button><button class="btn ghost" data-act="req" data-v="${r.id}:no">Rifiuta</button></div>`
+     :r.state==="ok"?`<span class="pill ok"><i></i>Accettata · il locale riceve il tuo contatto</span>`:`<span class="pill">Rifiutata</span>`}
+   </div>`).join("")}</div></div></div>`;
+}
+function workerProfileTab(){
+ return `<div class="pad"><div class="sub">Così ti vedono i titolari.</div>${profileBody(me(),true)}</div>`;
+}
+function profileBody(w,own){
+ return `<div class="hero">${av(w,"lg")}<div><h2>${esc(w.name)}</h2><div class="sub">${esc(w.role)} · ${esc(w.zone)}</div>
+  <div class="meta"><span class="pill ${w.today?"ok":""}"><i></i>${w.today?"Libero oggi":"Da domani"}</span></div></div></div>
+ <div class="stats"><div class="stat"><b><span class="star">★</span> ${rating(w)}</b><span>${w.rev.length} recensioni</span></div><div class="stat"><b>${w.years}</b><span>${w.years===1?"anno":"anni"} di lavoro</span></div><div class="stat"><b>${w.rate} €</b><span>all’ora</span></div></div>
+ <div class="panel">${esc(w.bio)}</div>
+ <div class="sec"><h3>Disponibilità</h3><div class="days">${DAYS.map((d,i)=>`<div class="day ${w.days[i]?"y":""}">${d}</div>`).join("")}</div></div>
+ <div class="sec"><h3>Esperienze</h3><div class="panel">${w.exp.map(e=>`<div class="exp"><div><b>${esc(e[0])}</b><div class="sub">${esc(e[1])}</div></div><div class="sub" style="white-space:nowrap">${esc(e[2])}</div></div>`).join("")}</div></div>
+ <div class="sec"><h3>Lingue</h3><div class="meta">${w.langs.map(l=>`<span class="pill">${esc(l)}</span>`).join("")}</div></div>
+ <div class="sec"><h3>Recensioni (${w.rev.length})</h3>
+  ${!own&&S.role==="owner"?(S.form?`<div class="panel" style="margin-bottom:10px"><div class="form">
+    <div class="starpick" role="group" aria-label="Voto">${[1,2,3,4,5].map(n=>`<button class="${S.stars>=n?"f":""}" data-act="star" data-v="${n}" aria-label="${n} stelle">★</button>`).join("")}</div>
+    <textarea id="rtext" rows="3" placeholder="Com’è andata? Puntualità, professionalità, attenzione ai clienti">${esc(S.draft||"")}</textarea>
+    <div style="display:flex;gap:8px"><button class="btn primary" style="flex:1" data-act="pub">Pubblica</button><button class="btn ghost" data-act="cancelrev">Annulla</button></div></div></div>`
+   :`<button class="btn ghost block" style="margin-bottom:10px" data-act="newrev">Lascia una recensione</button>`):""}
+  <div class="panel">${w.rev.map(r=>`<div class="review"><div class="top"><b>${esc(r[0])}</b><span class="star" aria-label="${r[1]} stelle su 5">${"★".repeat(r[1])}<span style="color:#c9d2cd">${"★".repeat(5-r[1])}</span></span></div><div class="sub">${esc(r[3])}</div><p>${esc(r[2])}</p></div>`).join("")}</div></div>`;
+}
+function profile(){
+ const w=WORKERS.find(x=>x.id===S.profile);
+ return `<div class="overlay"><div class="ohead"><button class="back" data-act="close" aria-label="Indietro">${ic.back}</button><div class="name">Profilo</div></div>
+  <div class="obody">${profileBody(w,false)}</div>
+  <div class="cta"><button class="btn primary block" data-act="contact">Contatta ${esc(w.name.split(" ")[0])}</button></div></div>`;
+}
+function sheet(){
+ const w=WORKERS.find(x=>x.id===S.profile);
+ if(S.sheet==="pay")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>Sblocca i contatti</h3>
+  <div class="sub">Per contattare ${esc(w.name)} serve l’abbonamento titolare.</div>
+  <div class="priceline"><b>2 €</b><span class="sub">al mese · disdici quando vuoi</span></div>
+  <ul class="feat"><li>Telefono e WhatsApp di tutto il personale</li><li>Recensioni dei colleghi titolari</li><li>Contatto diretto, senza intermediari</li></ul>
+  <button class="btn primary block" data-act="paynow">Attiva abbonamento (demo)</button><button class="btn ghost block" data-act="sheetclose">Non ora</button></div></div>`;
+ if(S.sheet==="contact")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>Contatta ${esc(w.name.split(" ")[0])}</h3>
+  <div class="sub">Numero di esempio</div><div class="number">${esc(w.phone)}</div>
+  <div class="contactrow"><button class="btn dark" data-act="tcall">Chiama</button><button class="btn dark" data-act="twa">WhatsApp</button></div>
+  <button class="btn ghost block" data-act="chat">Scrivi nell’app <span class="tagopt">Opzione</span></button>
+  <button class="btn ghost block" data-act="sheetclose">Chiudi</button></div></div>`;
+ if(S.sheet==="chat")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>${esc(w.name)}</h3>
+  <div class="chatlog" id="chatlog">${S.chat.map(m=>`<div class="bubble ${m[0]}">${esc(m[1])}</div>`).join("")}</div>
+  <form class="msgform" data-act="send"><input type="text" id="msg" placeholder="Scrivi un messaggio" aria-label="Messaggio" autocomplete="off"><button class="btn dark" type="submit">Invia</button></form>
+  <button class="btn ghost block" data-act="sheetclose">Chiudi</button></div></div>`;
+ return "";
+}
+function tabs(list){
+ return `<nav class="tabbar" role="tablist">${list.map(t=>`<button class="tab" role="tab" aria-selected="${S.tab===t[0]}" data-act="tab" data-v="${t[0]}">${ic[t[2]]}${t[1]}</button>`).join("")}</nav>`;
+}
+
+/* ---------- Disegno ---------- */
+const shell=document.getElementById("shell");
+function draw(){
+ if(MAP.el&&MAP.holder)MAP.holder.appendChild(MAP.el);
+ const keepList=shell.querySelector(".main .list,.main .pad");const st=keepList?keepList.scrollTop:0;const chips=shell.querySelector(".chips");const cs=chips?chips.scrollLeft:0;
+ const ob0=shell.querySelector(".obody");const os=ob0?ob0.scrollTop:0;
+ let h="";
+ if(!S.role)h=welcome();
+ else{
+  let body="";
+  if(S.role==="owner"){body=S.tab==="map"?ownerMap():S.tab==="list"?ownerList():ownerAccount();}
+  else body=S.tab==="req"?workerHome():workerProfileTab();
+  const t=S.role==="owner"?[["map","Mappa","map"],["list","Elenco","list"],["acc","Account","user"]]:[["req","Richieste","inbox"],["prof","Profilo","user"]];
+  h=topbar()+`<div class="main">${body}</div>`+tabs(t)+(S.profile?profile():"")+sheet()+(S.toast?`<div class="toast" role="status">${esc(S.toast)}</div>`:"");
+ }
+ shell.innerHTML=h;
+ if(MAP.mode==="real"&&S.role==="owner"&&S.tab==="map")syncReal();
+ const nl=shell.querySelector(".main .list,.main .pad");if(nl)nl.scrollTop=st;
+ const ob1=shell.querySelector(".obody");if(ob1)ob1.scrollTop=os;
+ const nc=shell.querySelector(".chips");if(nc)nc.scrollLeft=cs;
+ const cl=document.getElementById("chatlog");if(cl)cl.scrollTop=cl.scrollHeight;
+}
+
+/* ---------- Azioni ---------- */
+shell.addEventListener("click",e=>{
+ const el=e.target.closest("[data-act]");if(!el)return;
+ const a=el.dataset.act,v=el.dataset.v;
+ const ta=document.getElementById("rtext");if(ta)S.draft=ta.value;
+ if(a==="scrim"){if(e.target===el){S.sheet=null;draw()}return}
+ if(a==="send")return;
+ switch(a){
+  case "role":S.role=v;S.tab=v==="owner"?"map":"req";break;
+  case "switch":S.role=null;S.profile=null;S.sheet=null;S.sel=null;break;
+  case "tab":S.tab=v;break;
+  case "rf":S.roleFilter=v;S.sel=null;break;
+  case "rad":S.radius=+v;S.sel=null;break;
+  case "today":S.onlyToday=!S.onlyToday;S.sel=null;break;
+  case "pin":S.sel=S.sel===+v?null:+v;break;
+  case "open":S.profile=+v;S.form=false;S.stars=0;S.draft="";S.chat=[];break;
+  case "close":S.profile=null;S.sheet=null;break;
+  case "subtoggle":S.sub=!S.sub;break;
+  case "myavail":me().today=!me().today;break;
+  case "req":{const[i,s]=v.split(":");REQUESTS.find(r=>r.id===+i).state=s;break}
+  case "contact":S.sheet=S.sub?"contact":"pay";break;
+  case "paynow":S.sub=true;S.sheet="contact";break;
+  case "sheetclose":S.sheet=null;break;
+  case "tcall":toast("Nell’app vera parte la chiamata al numero del lavoratore.");return;
+  case "twa":toast("Nell’app vera si apre WhatsApp con un messaggio già pronto.");return;
+  case "chat":{const w=WORKERS.find(x=>x.id===S.profile);S.chat=[["them","Ciao! Dimmi pure, di che turno hai bisogno?"]];S.sheet="chat";break}
+  case "newrev":S.form=true;break;
+  case "cancelrev":S.form=false;S.stars=0;S.draft="";break;
+  case "star":S.stars=+v;break;
+  case "pub":{
+   const t=document.getElementById("rtext").value.trim();
+   if(!S.stars){toast("Scegli un voto da 1 a 5 stelle.");return}
+   const w=WORKERS.find(x=>x.id===S.profile);
+   w.rev.unshift(["Trattoria Il Girasole",S.stars,t||"Nessun commento.","adesso"]);
+   S.form=false;S.stars=0;S.draft="";draw();toast("Recensione pubblicata.");return}
+ }
+ draw();
+});
+shell.addEventListener("submit",e=>{
+ e.preventDefault();
+ const i=document.getElementById("msg");const t=i.value.trim();if(!t)return;
+ S.chat.push(["me",t]);draw();
+ setTimeout(()=>{if(S.sheet==="chat"){S.chat.push(["them","Sì, ci sono. A che ora ti serve?"]);draw()}},1000);
+});
+initReal();
+draw();
+</script>
+</body>
+</html>
