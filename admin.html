@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Turno · Amministrazione</title>
+<style>
+:root{--ink:#10201c;--mute:#5d6f69;--line:#dbe3de;--paper:#f3f1ea;--card:#fff;--accent:#e4572e;--teal:#0f6b63;--bad:#b3261e}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.45 "Instrument Sans",system-ui,-apple-system,Segoe UI,Arial,sans-serif}
+main{max-width:860px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}
+h2{font-size:14px;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:28px 0 10px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:800;font-size:20px;margin-bottom:18px}
+.brand i{width:14px;height:14px;border-radius:50%;background:var(--accent);display:inline-block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;display:grid;gap:12px}
+.login{max-width:380px;margin:40px auto}
+input{width:100%;border:1px solid var(--line);border-radius:12px;padding:11px 12px;font:inherit;background:#fff}
+button{font:inherit;cursor:pointer;border:0;border-radius:12px;padding:10px 14px;font-weight:700;background:var(--ink);color:#fff}
+button.ghost{background:#fff;color:var(--ink);border:1px solid var(--line)}
+button.danger{background:var(--bad)}
+button.link{background:none;color:var(--teal);padding:4px 0;text-decoration:underline;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+.msg{font-size:14px;color:var(--mute)}.msg.err{color:var(--bad)}.msg.ok{color:var(--teal)}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin-bottom:8px}
+.row.hid{opacity:.55}
+.row b{display:block}.row small{color:var(--mute)}
+.acts{display:flex;gap:6px;flex:none}
+.acts button{padding:7px 10px;font-size:13px}
+.pill{font-size:12px;font-weight:700;background:#e3efec;color:var(--teal);padding:2px 8px;border-radius:999px;margin-left:6px}
+.stats{display:flex;gap:10px;flex-wrap:wrap}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 14px;min-width:120px}
+.stat b{font-size:22px;display:block}
+.empty{color:var(--mute);padding:8px 2px}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
+<script>
+const SB_URL="https://gmwsldwsijujtxuckpba.supabase.co",SB_KEY="sb_publishable_OxGCnqIQnQj_8IxIHK7Ewg_zykcYnzQ";
+const sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
+const DEMO=["Giulia R.","Marco T.","Aisha K.","Luca B.","Sofia M.","Davide C.","Elena P.","Karim H.","Chiara V.","Matteo G.","Nadia S.","Paolo F."];
+const app=document.getElementById("app");
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const st={rec:false,view:"load",msg:"",kind:"",busy:false,email:"",profiles:[],reviews:[]};
+const here=()=>location.origin+location.pathname;
+const when=d=>new Date(d).toLocaleString("it-IT",{dateStyle:"short",timeStyle:"short"});
+
+function head(){return `<div class="brand"><i></i>turno · amministrazione</div>`}
+function note(){return st.msg?`<div class="msg ${st.kind}" role="status">${esc(st.msg)}</div>`:""}
+
+function render(){
+ if(st.view==="load"){app.innerHTML=head()+`<div class="msg">Caricamento…</div>`;return}
+ if(st.view==="login"){
+  app.innerHTML=head()+`<form class="card login" id="f-login"><h1>Accesso</h1>
+  <input type="email" id="email" placeholder="Email" autocomplete="username" required value="${esc(st.email)}">
+  <input type="password" id="pw" placeholder="Password" autocomplete="current-password" required>
+  <button ${st.busy?"disabled":""}>Entra</button>${note()}
+  <button type="button" class="link" id="forgot">Prima volta o password dimenticata? Ricevi il link per impostarla</button></form>`;
+  document.getElementById("f-login").onsubmit=async e=>{
+   e.preventDefault();st.email=email.value.trim();st.busy=true;st.msg="";render();
+   const {error}=await sb.auth.signInWithPassword({email:st.email,password:pw.value});
+   st.busy=false;
+   if(error){st.msg="Email o password non corretti.";st.kind="err";render()}
+  };
+  document.getElementById("forgot").onclick=async()=>{
+   const em=email.value.trim();st.email=em;
+   if(!em){st.msg="Scrivi prima la tua email.";st.kind="err";render();return}
+   st.busy=true;render();
+   const {error}=await sb.auth.resetPasswordForEmail(em,{redirectTo:here()});
+   st.busy=false;
+   if(error){st.msg=error.status===429?"Troppi tentativi. Riprova tra un’ora.":"Invio non riuscito. Riprova tra poco.";st.kind="err"}
+   else{st.msg="Se l’email è abilitata, riceverai un link per impostare la password. Controlla anche la posta indesiderata.";st.kind="ok"}
+   render();
+  };
+  return;
+ }
+ if(st.view==="setpw"){
+  app.innerHTML=head()+`<form class="card login" id="f-set"><h1>Imposta la password</h1>
+  <div class="msg">Scegli una password di almeno 10 caratteri.</div>
+  <input type="password" id="p1" placeholder="Nuova password" autocomplete="new-password" minlength="10" required>
+  <input type="password" id="p2" placeholder="Ripeti la password" autocomplete="new-password" minlength="10" required>
+  <button ${st.busy?"disabled":""}>Salva password</button>${note()}</form>`;
+  document.getElementById("f-set").onsubmit=async e=>{
+   e.preventDefault();
+   if(p1.value!==p2.value){st.msg="Le due password non coincidono.";st.kind="err";render();return}
+   st.busy=true;st.msg="";render();
+   const {error}=await sb.auth.updateUser({password:p1.value});
+   st.busy=false;
+   if(error){st.msg="Password non accettata: provane una più lunga o diversa.";st.kind="err";render();return}
+   history.replaceState(null,"",here());
+   st.rec=false;st.msg="Password salvata.";st.kind="ok";await enter();
+  };
+  return;
+ }
+ if(st.view==="denied"){
+  app.innerHTML=head()+`<div class="card login"><h1>Accesso non autorizzato</h1><div class="msg">Questo account non è abilitato come amministratore.</div><button id="out">Esci</button></div>`;
+  out.onclick=()=>sb.auth.signOut();return;
+ }
+ // dashboard
+ const nameOf=t=>{const p=st.profiles.find(x=>x.id===t);if(p)return p.name;const i=+t;return DEMO[i-1]?DEMO[i-1]+" (demo)":"profilo eliminato"};
+ const ws=st.profiles.filter(p=>p.kind==="worker"),vs=st.profiles.filter(p=>p.kind==="venue");
+ const prow=p=>`<div class="row ${p.hidden?"hid":""}"><div><b>${esc(p.name)}${p.hidden?'<span class="pill">nascosto</span>':""}</b><small>${p.kind==="worker"?esc(p.role)+" · ":""}${esc(p.zone_label)} · ${when(p.created_at)}</small></div>
+  <div class="acts"><button class="ghost" data-a="hide" data-id="${p.id}">${p.hidden?"Mostra":"Nascondi"}</button><button class="danger" data-a="delp" data-id="${p.id}">Elimina</button></div></div>`;
+ app.innerHTML=head()+`<div class="top"><div><h1>Profili e recensioni</h1><div class="msg">Qui gestisci quello che gli utenti creano nel prototipo.</div></div><button class="ghost" id="out">Esci</button></div>${note()}
+ <h2>Riepilogo</h2><div class="stats"><div class="stat"><b>${ws.length}</b>lavoratori</div><div class="stat"><b>${vs.length}</b>locali</div><div class="stat"><b>${st.reviews.length}</b>recensioni</div></div>
+ <h2>Lavoratori</h2>${ws.length?ws.map(prow).join(""):'<div class="empty">Nessun profilo creato.</div>'}
+ <h2>Locali</h2>${vs.length?vs.map(prow).join(""):'<div class="empty">Nessun locale creato.</div>'}
+ <h2>Recensioni</h2>${st.reviews.length?st.reviews.map(r=>`<div class="row"><div><b>${"★".repeat(r.stars)} ${esc(r.venue_name)} → ${esc(nameOf(r.target))}</b><small>${esc(r.body||"Nessun commento.")} · ${when(r.created_at)}</small></div><div class="acts"><button class="danger" data-a="delr" data-id="${r.id}">Elimina</button></div></div>`).join(""):'<div class="empty">Nessuna recensione salvata.</div>'}`;
+ out.onclick=()=>sb.auth.signOut();
+ app.querySelectorAll("[data-a]").forEach(b=>b.onclick=()=>act(b.dataset.a,b.dataset.id));
+}
+
+async function act(a,id){
+ st.msg="";
+ let error=null;
+ if(a==="hide"){const p=st.profiles.find(x=>x.id===id);({error}=await sb.from("profiles").update({hidden:!p.hidden}).eq("id",id))}
+ else if(a==="delp"){if(!confirm("Eliminare questo profilo e le sue recensioni? L’azione non si può annullare."))return;({error}=await sb.from("profiles").delete().eq("id",id))}
+ else if(a==="delr"){if(!confirm("Eliminare questa recensione?"))return;({error}=await sb.from("reviews").delete().eq("id",id))}
+ if(error){st.msg="Operazione non riuscita.";st.kind="err";render();return}
+ await load();st.msg="Fatto.";st.kind="ok";render();
+}
+async function load(){
+ const [a,b]=await Promise.all([sb.from("profiles").select("*").order("created_at",{ascending:false}),sb.from("reviews").select("*").order("created_at",{ascending:false})]);
+ st.profiles=a.data||[];st.reviews=b.data||[];
+}
+async function enter(){
+ const {data:{session}}=await sb.auth.getSession();
+ if(!session){st.view="login";render();return}
+ const {data}=await sb.from("admins").select("user_id").eq("user_id",session.user.id).maybeSingle();
+ if(!data){st.view="denied";render();return}
+ await load();st.view="dash";render();
+}
+sb.auth.onAuthStateChange((ev)=>{
+ if(ev==="PASSWORD_RECOVERY"){st.view="setpw";st.msg="";render()}
+ else if(ev==="SIGNED_IN"&&!st.rec&&st.view!=="setpw"&&st.view!=="dash"){setTimeout(enter,0)}
+ else if(ev==="SIGNED_OUT"){st.view="login";st.msg="";render()}
+});
+(async()=>{
+ const u=location.hash+location.search;
+ if(/error_code|error=/.test(u)){history.replaceState(null,"",here());st.view="login";st.msg="Il link non è più valido o è scaduto. Richiedine uno nuovo qui sotto.";st.kind="err";render();return}
+ if(/type=recovery|access_token|code=/.test(u)){st.rec=true;render();return}
+ render();await enter();
+})();
+</script>
+</body>
+</html>

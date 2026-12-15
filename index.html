@@ -22,7 +22,7 @@
 html,body{height:100%;margin:0}
 body{background:var(--paper);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.4;-webkit-font-smoothing:antialiased;font-variant-numeric:tabular-nums}
 button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0}
-input,textarea{font:inherit;color:inherit}
+input,textarea,select{font:inherit;color:inherit}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
@@ -146,7 +146,7 @@ h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
 .review p{margin:4px 0 0}
 .cta{padding:12px 16px 16px;background:var(--card);border-top:1px solid var(--line);display:flex;gap:10px}
 .form{display:grid;gap:10px;margin-top:10px}
-.form textarea,.form input[type=text],.msgform input{width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;resize:vertical}
+.form textarea,.form input[type=text],.form select,.msgform input{width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff;resize:vertical}
 .starpick{display:flex;gap:4px}
 .starpick button{font-size:30px;line-height:1;color:#c9d2cd}
 .starpick button.f{color:var(--star)}
@@ -188,6 +188,7 @@ h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
 <div id="stage"><div id="shell"></div></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script>
 /* ---------- Dati di esempio ---------- */
 const CENTER={x:200,y:300},KM=55;
@@ -214,22 +215,29 @@ const REQUESTS=[
 ];
 
 /* ---------- Stato ---------- */
-const S={loc:null,locMsg:"",locBusy:false,locAsked:false,role:null,tab:"map",roleFilter:"Tutti",radius:2,onlyToday:false,sel:null,sub:false,profile:null,sheet:null,form:false,stars:0,chat:[],toast:""};
+const S={loc:null,locMsg:"",locBusy:false,locAsked:false,role:null,tab:"map",roleFilter:"Tutti",radius:2,onlyToday:false,sel:null,sub:false,profile:null,sheet:null,form:false,stars:0,chat:[],toast:"",db:"off",mine:null,venue:null,fname:"",frole:"Cameriere",fzone:"",busy:false};
 const me=()=>WORKERS[0];
 
 /* ---------- Utilità ---------- */
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function pos(w){
+ if(w.lat==null)return{x:w.x,y:w.y};
+ const k=111.32*KM;
+ return{x:CENTER.x+(w.lng-ORIGIN.lng)*k*Math.cos(ORIGIN.lat*Math.PI/180),y:CENTER.y-(w.lat-ORIGIN.lat)*k};
+}
 function zoneOf(w){
+ if(w.real)return w.zone;
  if(!S.loc)return w.zone;
- const dx=w.x-CENTER.x,dy=w.y-CENTER.y;
+ const p=pos(w),dx=p.x-CENTER.x,dy=p.y-CENTER.y;
  if(Math.hypot(dx,dy)/KM<0.8)return "Centro zona";
  const a=(Math.atan2(-dy,dx)*180/Math.PI+360)%360;
  return "Zona "+["Est","Nord-est","Nord","Nord-ovest","Ovest","Sud-ovest","Sud","Sud-est"][Math.round(a/45)%8];
 }
-const dist=w=>Math.hypot(w.x-CENTER.x,w.y-CENTER.y)/KM;
+const dist=w=>{const p=pos(w);return Math.hypot(p.x-CENTER.x,p.y-CENTER.y)/KM};
+const priceH=w=>w.real?`<span class="pill ok"><i></i>Nuovo</span>`:`${w.rate} €<small>all’ora</small>`;
 const km=d=>d.toFixed(1).replace(".",",")+" km";
 const avg=w=>w.rev.reduce((a,r)=>a+r[1],0)/w.rev.length;
-const rating=w=>avg(w).toFixed(1).replace(".",",");
+const rating=w=>w.rev.length?avg(w).toFixed(1).replace(".",","):"–";
 const initials=n=>n.split(" ").map(p=>p[0]).join("").replace(".","");
 const roleMatch=(w,f)=>f==="Tutti"||w.role.toLowerCase().startsWith(f.toLowerCase().slice(0,6));
 const visible=()=>WORKERS.filter(w=>roleMatch(w,S.roleFilter)&&dist(w)<=S.radius&&(!S.onlyToday||w.today));
@@ -263,6 +271,7 @@ function mapSVG(){
 const MAP={user:null,mode:"svg",map:null,layer:null,circle:null,el:null,holder:null,lastR:null,ok:false};
 const ORIGIN={lat:45.4642,lng:9.19};
 function ll(w){
+ if(w.lat!=null)return[w.lat,w.lng];
  const lat=ORIGIN.lat-(w.y-CENTER.y)/KM/111.32;
  const lng=ORIGIN.lng+(w.x-CENTER.x)/KM/(111.32*Math.cos(ORIGIN.lat*Math.PI/180));
  return [lat,lng];
@@ -327,24 +336,27 @@ function filters(){
 function ownerMap(){
  const vis=visible(),sel=WORKERS.find(w=>w.id===S.sel&&vis.includes(w));
  return `${filters()}<div class="mapwrap"><div class="mapbox ${MAP.mode==="real"?"real":""}">${MAP.mode==="real"?"":mapSVG()}
-  ${MAP.mode==="real"?"":vis.map(w=>`<button class="pin ${w.today?"on":""}" style="left:${w.x/4}%;top:${w.y/5.6}%" aria-pressed="${S.sel===w.id}" aria-label="${esc(w.name)}, ${esc(w.role)}" data-act="pin" data-v="${w.id}">${esc(initials(w.name))}</button>`).join("")}
+  ${MAP.mode==="real"?"":vis.map(w=>`<button class="pin ${w.today?"on":""}" style="left:${pos(w).x/4}%;top:${pos(w).y/5.6}%" aria-pressed="${S.sel===w.id}" aria-label="${esc(w.name)}, ${esc(w.role)}" data-act="pin" data-v="${w.id}">${esc(initials(w.name))}</button>`).join("")}
   </div>
   <button class="locbtn" data-act="locopen" aria-label="Cambia posizione"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>${esc(S.loc?S.loc.label:"Milano (esempio)")}</span></button>
   <div class="maplabel"><b>${vis.length}</b> ${vis.length===1?"persona":"persone"} nel raggio</div>
-  ${sel?`<button class="preview" data-act="open" data-v="${sel.id}">${av(sel)}<div><div class="name">${esc(sel.name)}</div><div class="sub">${esc(sel.role)} · ${esc(zoneOf(sel))}</div><div class="meta"><span><span class="star">★</span> <b>${rating(sel)}</b> (${sel.rev.length})</span><span>${km(dist(sel))}</span><span class="pill ${sel.today?"ok":""}"><i></i>${sel.today?"Libero oggi":"Da domani"}</span></div></div><div class="price">${sel.rate} €<small>all’ora</small></div></button>`:""}
+  ${sel?`<button class="preview" data-act="open" data-v="${sel.id}">${av(sel)}<div><div class="name">${esc(sel.name)}</div><div class="sub">${esc(sel.role)} · ${esc(zoneOf(sel))}</div><div class="meta"><span><span class="star">★</span> <b>${rating(sel)}</b> (${sel.rev.length})</span><span>${km(dist(sel))}</span><span class="pill ${sel.today?"ok":""}"><i></i>${sel.today?"Libero oggi":"Da domani"}</span></div></div><div class="price">${priceH(sel)}</div></button>`:""}
  </div>`;
 }
 function wcard(w){
  return `<button class="wcard" data-act="open" data-v="${w.id}">${av(w)}<div><div class="name">${esc(w.name)}</div><div class="sub">${esc(w.role)} · ${esc(zoneOf(w))}</div>
  <div class="meta"><span><span class="star">★</span> <b>${rating(w)}</b> (${w.rev.length})</span><span>${km(dist(w))}</span><span class="pill ${w.today?"ok":""}"><i></i>${w.today?"Libero oggi":"Da domani"}</span></div></div>
- <div class="price">${w.rate} €<small>all’ora</small></div></button>`;
+ <div class="price">${priceH(w)}</div></button>`;
 }
 function ownerList(){
  const v=visible().sort((a,b)=>dist(a)-dist(b));
  return `${filters()}<div class="list">${v.length?v.map(wcard).join(""):'<div class="empty">Nessuna persona con questi filtri. Allarga il raggio.</div>'}</div>`;
 }
 function ownerAccount(){
- return `<div class="pad"><div class="panel"><div class="sub">Il tuo locale</div><div class="name">Trattoria Il Girasole</div></div>
+ return `<div class="pad"><div class="panel"><div class="sub">Il tuo locale</div>${S.venue?`<div class="name">${esc(S.venue.name)}</div><div class="sub">${esc(S.venue.zone)} · profilo salvato</div>`:`<div class="name">Trattoria Il Girasole <span class="tagopt">esempio</span></div>
+  <div class="form"><input type="text" id="fname" maxlength="40" placeholder="Nome del tuo locale (di fantasia)" value="${esc(S.fname)}" aria-label="Nome del locale"><input type="text" id="fzone" maxlength="60" placeholder="Zona, es. Navigli" value="${esc(S.fzone||(S.loc?S.loc.label:""))}" aria-label="Zona">
+  <button class="btn ghost block" data-act="mkvenue" ${S.busy?"disabled":""}>${S.busy?"Salvo…":"Crea il profilo del locale"}</button>
+  <div class="sub">Nome e zona soltanto: nessun dato personale. Usa nomi di fantasia, è una demo.</div></div>`}</div>
  <div class="panel" style="display:grid;gap:10px">
   <div style="display:flex;justify-content:space-between;align-items:center"><div class="name">Abbonamento titolare</div><span class="pill ${S.sub?"ok":""}">${S.sub?"Attivo":"Non attivo"}</span></div>
   <div class="priceline"><b>2 €</b><span class="sub">al mese</span></div>
@@ -354,7 +366,7 @@ function ownerAccount(){
  <div class="sub" style="text-align:center">Nell’app reale il pagamento passa da App Store e Google Play.</div></div>`;
 }
 function workerHome(){
- const w=me();
+ const w=S.mine||me();
  return `<div class="pad">
   <div class="panel" style="display:grid;gap:10px"><div style="display:flex;gap:12px;align-items:center">${av(w)}<div><div class="name">${esc(w.name)}</div><div class="sub">${esc(w.role)} · ${esc(zoneOf(w))}</div></div></div>
   <button class="switch" role="switch" aria-checked="${w.today}" data-act="myavail"><span class="track"></span>Disponibile oggi</button>
@@ -367,23 +379,30 @@ function workerHome(){
    </div>`).join("")}</div></div></div>`;
 }
 function workerProfileTab(){
- return `<div class="pad"><div class="sub">Così ti vedono i titolari.</div>${profileBody(me(),true)}</div>`;
+ if(S.mine)return `<div class="pad"><div class="sub">Il tuo profilo è salvato: i titolari lo vedono sulla mappa.</div>${profileBody(S.mine,true)}</div>`;
+ return `<div class="pad"><div class="panel"><div class="name">Crea il tuo profilo</div><div class="sub">Solo nome, mestiere e zona. Nessun dato personale: usa un nome di fantasia, è una demo.</div>
+  <div class="form"><input type="text" id="fname" maxlength="40" placeholder="Nome, es. Anna R." value="${esc(S.fname)}" aria-label="Nome">
+  <select id="frole" aria-label="Mestiere">${ROLES.slice(1).map(r=>`<option ${S.frole===r?"selected":""}>${r}</option>`).join("")}</select>
+  <input type="text" id="fzone" maxlength="60" placeholder="Zona, es. Navigli" value="${esc(S.fzone||(S.loc?S.loc.label:""))}" aria-label="Zona">
+  <button class="btn ghost block" data-act="locopen">${S.loc?"Posizione: "+esc(S.loc.label):"Scegli la posizione sulla mappa"}</button>
+  <button class="btn primary block" data-act="mkworker" ${S.busy?"disabled":""}>${S.busy?"Salvo…":"Salva il profilo"}</button></div></div>
+  <div class="sub">Per vedere com’è un profilo completo, guarda quello di esempio qui sotto.</div>${profileBody(me(),true)}</div>`;
 }
 function profileBody(w,own){
  return `<div class="hero">${av(w,"lg")}<div><h2>${esc(w.name)}</h2><div class="sub">${esc(w.role)} · ${esc(zoneOf(w))}</div>
   <div class="meta"><span class="pill ${w.today?"ok":""}"><i></i>${w.today?"Libero oggi":"Da domani"}</span></div></div></div>
- <div class="stats"><div class="stat"><b><span class="star">★</span> ${rating(w)}</b><span>${w.rev.length} recensioni</span></div><div class="stat"><b>${w.years}</b><span>${w.years===1?"anno":"anni"} di lavoro</span></div><div class="stat"><b>${w.rate} €</b><span>all’ora</span></div></div>
+ ${w.real?`<div class="stats" style="grid-template-columns:1fr 1fr"><div class="stat"><b><span class="star">★</span> ${rating(w)}</b><span>${w.rev.length} recensioni</span></div><div class="stat"><b>Nuovo</b><span>profilo creato in questa demo</span></div></div>`:`<div class="stats"><div class="stat"><b><span class="star">★</span> ${rating(w)}</b><span>${w.rev.length} recensioni</span></div><div class="stat"><b>${w.years}</b><span>${w.years===1?"anno":"anni"} di lavoro</span></div><div class="stat"><b>${w.rate} €</b><span>all’ora</span></div></div>
  <div class="panel">${esc(w.bio)}</div>
  <div class="sec"><h3>Disponibilità</h3><div class="days">${DAYS.map((d,i)=>`<div class="day ${w.days[i]?"y":""}">${d}</div>`).join("")}</div></div>
  <div class="sec"><h3>Esperienze</h3><div class="panel">${w.exp.map(e=>`<div class="exp"><div><b>${esc(e[0])}</b><div class="sub">${esc(e[1])}</div></div><div class="sub" style="white-space:nowrap">${esc(e[2])}</div></div>`).join("")}</div></div>
- <div class="sec"><h3>Lingue</h3><div class="meta">${w.langs.map(l=>`<span class="pill">${esc(l)}</span>`).join("")}</div></div>
+ <div class="sec"><h3>Lingue</h3><div class="meta">${w.langs.map(l=>`<span class="pill">${esc(l)}</span>`).join("")}</div></div>`}
  <div class="sec"><h3>Recensioni (${w.rev.length})</h3>
   ${!own&&S.role==="owner"?(S.form?`<div class="panel" style="margin-bottom:10px"><div class="form">
     <div class="starpick" role="group" aria-label="Voto">${[1,2,3,4,5].map(n=>`<button class="${S.stars>=n?"f":""}" data-act="star" data-v="${n}" aria-label="${n} stelle">★</button>`).join("")}</div>
     <textarea id="rtext" rows="3" placeholder="Com’è andata? Puntualità, professionalità, attenzione ai clienti">${esc(S.draft||"")}</textarea>
     <div style="display:flex;gap:8px"><button class="btn primary" style="flex:1" data-act="pub">Pubblica</button><button class="btn ghost" data-act="cancelrev">Annulla</button></div></div></div>`
    :`<button class="btn ghost block" style="margin-bottom:10px" data-act="newrev">Lascia una recensione</button>`):""}
-  <div class="panel">${w.rev.map(r=>`<div class="review"><div class="top"><b>${esc(r[0])}</b><span class="star" aria-label="${r[1]} stelle su 5">${"★".repeat(r[1])}<span style="color:#c9d2cd">${"★".repeat(5-r[1])}</span></span></div><div class="sub">${esc(r[3])}</div><p>${esc(r[2])}</p></div>`).join("")}</div></div>`;
+  <div class="panel">${w.rev.length?"":`<div class="sub">Ancora nessuna recensione.</div>`}${w.rev.map(r=>`<div class="review"><div class="top"><b>${esc(r[0])}</b><span class="star" aria-label="${r[1]} stelle su 5">${"★".repeat(r[1])}<span style="color:#c9d2cd">${"★".repeat(5-r[1])}</span></span></div><div class="sub">${esc(r[3])}</div><p>${esc(r[2])}</p></div>`).join("")}</div></div>`;
 }
 function profile(){
  const w=WORKERS.find(x=>x.id===S.profile);
@@ -399,8 +418,8 @@ function sheet(){
   <ul class="feat"><li>Telefono e WhatsApp di tutto il personale</li><li>Recensioni dei colleghi titolari</li><li>Contatto diretto, senza intermediari</li></ul>
   <button class="btn primary block" data-act="paynow">Attiva abbonamento (demo)</button><button class="btn ghost block" data-act="sheetclose">Non ora</button></div></div>`;
  if(S.sheet==="contact")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>Contatta ${esc(w.name.split(" ")[0])}</h3>
-  <div class="sub">Numero di esempio</div><div class="number">${esc(w.phone)}</div>
-  <div class="contactrow"><button class="btn dark" data-act="tcall">Chiama</button><button class="btn dark" data-act="twa">WhatsApp</button></div>
+  ${w.real?`<div class="sub">Per la privacy, in questa demo i profili creati dagli utenti non hanno un numero di telefono. Nell’app vera qui compaiono telefono e WhatsApp.</div>`:`<div class="sub">Numero di esempio</div><div class="number">${esc(w.phone)}</div>
+  <div class="contactrow"><button class="btn dark" data-act="tcall">Chiama</button><button class="btn dark" data-act="twa">WhatsApp</button></div>`}
   <button class="btn ghost block" data-act="chat">Scrivi nell’app <span class="tagopt">Opzione</span></button>
   <button class="btn ghost block" data-act="sheetclose">Chiudi</button></div></div>`;
  if(S.sheet==="chat")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>${esc(w.name)}</h3>
@@ -466,11 +485,82 @@ async function geocode(q){
  }catch(e){S.locBusy=false;S.locMsg="La ricerca non è disponibile in questa pagina. Funziona sul sito pubblicato.";draw()}
 }
 
+/* ---------- Database (Supabase) ---------- */
+const SB_URL="https://gmwsldwsijujtxuckpba.supabase.co",SB_KEY="sb_publishable_OxGCnqIQnQj_8IxIHK7Ewg_zykcYnzQ";
+let sb=null;
+try{if(window.supabase)sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false}})}catch(e){sb=null}
+const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
+function rel(d){
+ const m=(Date.now()-new Date(d).getTime())/60000;
+ if(m<2)return "adesso";if(m<60)return Math.round(m)+" minuti fa";
+ const h=m/60;if(h<24)return Math.round(h)+(Math.round(h)===1?" ora fa":" ore fa");
+ const g=h/24;if(g<14)return Math.round(g)+" giorni fa";
+ return Math.round(g/7)+" settimane fa";
+}
+let nextId=100;
+function fromRow(r){
+ return{id:nextId++,dbid:r.id,real:true,name:r.name,role:r.role,zone:r.zone_label,lat:r.lat,lng:r.lng,today:true,days:[1,1,1,1,1,1,1],rev:[]};
+}
+async function loadDb(){
+ if(!sb){S.db="off";return}
+ try{
+  const [a,b]=await Promise.all([
+   sb.from("profiles").select("*").order("created_at",{ascending:true}),
+   sb.from("reviews").select("*").order("created_at",{ascending:true})]);
+  if(a.error||b.error)throw(a.error||b.error);
+  WORKERS.splice(12);nextId=100;
+  WORKERS.forEach(w=>{w.rev=w.rev.filter(r=>r[3]!=="__db")});
+  const mineId=store.get("turno_mine");const venueId=store.get("turno_venue");
+  S.mine=null;S.venue=null;
+  a.data.forEach(r=>{
+   if(r.kind==="worker"){const w=fromRow(r);WORKERS.push(w);if(r.id===mineId)S.mine=w}
+   else if(r.id===venueId)S.venue={name:r.name,zone:r.zone_label};
+  });
+  b.data.forEach(r=>{
+   const w=WORKERS.find(x=>String(r.target)===(x.real?x.dbid:String(x.id)));
+   if(w)w.rev.unshift([r.venue_name,r.stars,r.body||"Nessun commento.",rel(r.created_at)]);
+  });
+  S.db="on";
+ }catch(e){S.db="off"}
+ draw();
+}
+function fieldsKeep(){
+ const g=id=>document.getElementById(id);
+ if(g("fname"))S.fname=g("fname").value;
+ if(g("fzone"))S.fzone=g("fzone").value;
+ if(g("frole"))S.frole=g("frole").value;
+}
+async function createProfile(kind){
+ fieldsKeep();
+ const name=S.fname.trim(),zone=(S.fzone||(S.loc?S.loc.label:"")).trim();
+ if(name.length<2){toast("Scrivi un nome di almeno 2 lettere.");return}
+ if(zone.length<2){toast("Scrivi la zona, anche solo la città.");return}
+ if(!sb||S.db!=="on"){toast("Il database non è raggiungibile da questa pagina.");return}
+ S.busy=true;draw();
+ const row={kind,name,zone_label:zone,lat:Math.round(ORIGIN.lat*1000)/1000,lng:Math.round(ORIGIN.lng*1000)/1000,role:kind==="worker"?S.frole:null};
+ const {data,error}=await sb.from("profiles").insert(row).select().single();
+ S.busy=false;
+ if(error||!data){draw();toast("Non sono riuscito a salvare. Riprova tra poco.");return}
+ if(kind==="worker"){const w=fromRow(data);WORKERS.push(w);S.mine=w;store.set("turno_mine",data.id)}
+ else{S.venue={name:data.name,zone:data.zone_label};store.set("turno_venue",data.id)}
+ S.fname="";S.fzone="";draw();toast("Profilo salvato.");
+}
+async function saveReview(w,stars,body){
+ const venue=S.venue?S.venue.name:"Trattoria Il Girasole";
+ if(sb&&S.db==="on"){
+  const {error}=await sb.from("reviews").insert({target:w.real?w.dbid:String(w.id),venue_name:venue,stars,body:body.slice(0,300)});
+  if(error){toast("Recensione non salvata. Riprova tra poco.");return false}
+ }
+ w.rev.unshift([venue,stars,body||"Nessun commento.","adesso"]);
+ return true;
+}
+
 /* ---------- Azioni ---------- */
 shell.addEventListener("click",e=>{
  const el=e.target.closest("[data-act]");if(!el)return;
  const a=el.dataset.act,v=el.dataset.v;
  const ta=document.getElementById("rtext");if(ta)S.draft=ta.value;
+ fieldsKeep();
  if(a==="scrim"){if(e.target===el){S.sheet=null;draw()}return}
  if(a==="send"||a==="geoq")return;
  switch(a){
@@ -484,7 +574,7 @@ shell.addEventListener("click",e=>{
   case "open":S.profile=+v;S.form=false;S.stars=0;S.draft="";S.chat=[];break;
   case "close":S.profile=null;S.sheet=null;break;
   case "subtoggle":S.sub=!S.sub;break;
-  case "myavail":me().today=!me().today;break;
+  case "myavail":{const m=S.mine||me();m.today=!m.today;break}
   case "req":{const[i,s]=v.split(":");REQUESTS.find(r=>r.id===+i).state=s;break}
   case "contact":S.sheet=S.sub?"contact":"pay";break;
   case "paynow":S.sub=true;S.sheet="contact";break;
@@ -494,6 +584,8 @@ shell.addEventListener("click",e=>{
   case "tcall":toast("Nell’app vera parte la chiamata al numero del lavoratore.");return;
   case "twa":toast("Nell’app vera si apre WhatsApp con un messaggio già pronto.");return;
   case "chat":{const w=WORKERS.find(x=>x.id===S.profile);S.chat=[["them","Ciao! Dimmi pure, di che turno hai bisogno?"]];S.sheet="chat";break}
+  case "mkworker":createProfile("worker");return;
+  case "mkvenue":createProfile("venue");return;
   case "newrev":S.form=true;break;
   case "cancelrev":S.form=false;S.stars=0;S.draft="";break;
   case "star":S.stars=+v;break;
@@ -501,8 +593,9 @@ shell.addEventListener("click",e=>{
    const t=document.getElementById("rtext").value.trim();
    if(!S.stars){toast("Scegli un voto da 1 a 5 stelle.");return}
    const w=WORKERS.find(x=>x.id===S.profile);
-   w.rev.unshift(["Trattoria Il Girasole",S.stars,t||"Nessun commento.","adesso"]);
-   S.form=false;S.stars=0;S.draft="";draw();toast("Recensione pubblicata.");return}
+   const st=S.stars;S.busy=true;
+   saveReview(w,st,t).then(ok=>{S.busy=false;if(ok){S.form=false;S.stars=0;S.draft="";draw();toast("Recensione pubblicata.")}else draw()});
+   return}
  }
  draw();
 });
@@ -515,6 +608,7 @@ shell.addEventListener("submit",e=>{
 });
 initReal();
 draw();
+loadDb();
 </script>
 </body>
 </html>
