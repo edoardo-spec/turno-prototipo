@@ -122,7 +122,7 @@ h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
 .btn.block{width:100%}
 
 /* --- Profilo --- */
-.overlay{position:absolute;inset:0;background:var(--paper);display:flex;flex-direction:column;z-index:20;animation:up .22s ease-out}
+.overlay{position:absolute;inset:0;background:var(--paper);display:flex;flex-direction:column;z-index:2000;animation:up .22s ease-out}
 @keyframes up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
 .ohead{display:flex;align-items:center;gap:10px;padding:14px 16px}
 .back{width:38px;height:38px;border-radius:50%;background:var(--card);border:1px solid var(--line);display:grid;place-items:center}
@@ -152,7 +152,7 @@ h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
 .starpick button.f{color:var(--star)}
 
 /* --- Sheet e toast --- */
-.scrim{position:absolute;inset:0;background:rgba(16,32,28,.5);z-index:30;display:flex;align-items:flex-end;animation:fade .18s}
+.scrim{position:absolute;inset:0;background:rgba(16,32,28,.5);z-index:2100;display:flex;align-items:flex-end;animation:fade .18s}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 .sheet{background:var(--card);border-radius:24px 24px 0 0;padding:18px 18px 22px;width:100%;display:grid;gap:12px;animation:up .22s ease-out;max-height:88%;overflow:auto}
 .sheet h3{font-size:24px;font-weight:800;letter-spacing:-.02em}
@@ -164,7 +164,7 @@ h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
 .priceline b{font-family:var(--f-display);font-size:38px;font-weight:800;letter-spacing:-.03em}
 .contactrow{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .number{font-family:var(--f-display);font-size:22px;font-weight:700;letter-spacing:.02em}
-.toast{position:absolute;left:16px;right:16px;bottom:84px;z-index:50;background:var(--ink);color:#fff;border-radius:14px;padding:12px 14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.3);animation:up .2s}
+.toast{position:absolute;left:16px;right:16px;bottom:84px;z-index:2200;background:var(--ink);color:#fff;border-radius:14px;padding:12px 14px;font-size:14px;box-shadow:0 10px 30px rgba(0,0,0,.3);animation:up .2s}
 .chatlog{display:grid;gap:8px;min-height:160px;max-height:280px;overflow:auto;align-content:start;padding:2px}
 .bubble{max-width:82%;padding:9px 12px;border-radius:16px;font-size:14.5px}
 .bubble.me{justify-self:end;background:var(--ink);color:#fff;border-bottom-right-radius:4px}
