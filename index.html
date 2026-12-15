@@ -170,6 +170,25 @@ h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
 .bubble.me{justify-self:end;background:var(--ink);color:#fff;border-bottom-right-radius:4px}
 .bubble.them{justify-self:start;background:#e5eae6;border-bottom-left-radius:4px}
 .msgform{display:flex;gap:8px}
+.form input[type=date],.form input[type=time],.form input[type=number]{width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:#fff}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.lab{display:grid;gap:4px;font-size:13px;color:var(--mute);font-weight:600}
+.sugg{display:grid;border:1px solid var(--line);border-radius:12px;background:#fff;overflow:hidden}
+.sugg:empty{display:none}
+.sg{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);font-size:14px}
+.sg:last-child{border-bottom:0}
+.sg:hover,.sg:focus-visible{background:var(--tealsoft)}
+.calg{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.calh{font-size:11px;color:var(--mute);text-align:center;font-weight:700;text-transform:uppercase}
+.cd{aspect-ratio:1;border-radius:12px;background:var(--card);border:1px solid var(--line);display:grid;place-items:center;align-content:center;font-weight:700;font-size:14px}
+.cd.past{opacity:.4}.cd.today{border-color:var(--accent);border-width:2px}
+.cd[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.cd i{display:block;width:6px;height:6px;border-radius:50%;background:var(--accent);margin-top:1px}
+.cd i.z{background:transparent}
+.shift{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--teal);border-radius:16px;padding:12px 14px;display:grid;gap:8px}
+.shift .top{display:flex;justify-content:space-between;gap:10px}
+.shift .acts{display:flex;gap:8px}
+.shift .acts .btn{padding:8px 12px;font-size:13px;flex:1}
 .bubble.typing{letter-spacing:3px;color:var(--mute)}
 .tagopt{font-size:11px;font-weight:700;background:var(--tealsoft);color:var(--teal);padding:2px 8px;border-radius:999px;margin-left:6px;vertical-align:middle}
 
@@ -216,7 +235,7 @@ const REQUESTS=[
 ];
 
 /* ---------- Stato ---------- */
-const S={loc:null,locMsg:"",locBusy:false,locAsked:false,role:null,tab:"map",roleFilter:"Tutti",radius:2,onlyToday:false,sel:null,sub:false,profile:null,sheet:null,form:false,stars:0,chat:[],toast:"",db:"off",typing:false,cctx:null,mine:null,venue:null,fname:"",frole:"Cameriere",fzone:"",busy:false};
+const S={loc:null,locMsg:"",locBusy:false,locAsked:false,role:null,tab:"map",roleFilter:"Tutti",radius:2,onlyToday:false,sel:null,sub:false,profile:null,sheet:null,form:false,stars:0,chat:[],toast:"",db:"off",typing:false,cctx:null,cal:{sel:null},book:null,bookBack:null,fpos:null,fposLabel:"",fmsg:"",mine:null,venue:null,fname:"",frole:"Cameriere",fzone:"",busy:false};
 const me=()=>WORKERS[0];
 
 /* ---------- Utilità ---------- */
@@ -248,6 +267,7 @@ const ic={
  list:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>',
  user:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></svg>',
  inbox:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 13l2-8h12l2 8v6H4z"/><path d="M4 13h5l1 2h4l1-2h5"/></svg>',
+ cal:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>',
  back:'<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></svg>',
  chev:'<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>'
 };
@@ -353,9 +373,24 @@ function ownerList(){
  const v=visible().sort((a,b)=>dist(a)-dist(b));
  return `${filters()}<div class="list">${v.length?v.map(wcard).join(""):'<div class="empty">Nessuna persona con questi filtri. Allarga il raggio.</div>'}</div>`;
 }
+function ownerCal(){
+ const t0=new Date();t0.setHours(0,0,0,0);
+ const mon=new Date(t0);mon.setDate(mon.getDate()-((mon.getDay()+6)%7));
+ const up=upcoming(),count={};up.forEach(b=>count[b.date]=(count[b.date]||0)+1);
+ const cells=[];for(let i=0;i<14;i++){const d=new Date(mon);d.setDate(mon.getDate()+i);const k=iso(d);cells.push([k,d])}
+ const sel=S.cal.sel,list=sel?up.filter(b=>b.date===sel):up;
+ return `<div class="pad"><div class="calg" aria-hidden="true">${["Lun","Mar","Mer","Gio","Ven","Sab","Dom"].map(x=>`<div class="calh">${x}</div>`).join("")}</div>
+ <div class="calg" role="group" aria-label="Calendario due settimane">${cells.map(([k,d])=>`<button class="cd ${k<todayISO()?"past":""} ${k===todayISO()?"today":""}" aria-pressed="${sel===k}" data-act="calday" data-v="${k}" aria-label="${esc(dlabel(k,true))}${count[k]?", "+count[k]+" turni":""}">${d.getDate()}<i class="${count[k]?"":"z"}"></i></button>`).join("")}</div>
+ <div class="sec"><h3>${sel?esc(dlabel(sel,true)):"Prossimi turni"}</h3>
+ ${list.length?`<div class="reqs">${list.map(b=>`<div class="shift"><div class="top"><div><div class="name">${esc(b.name)}</div><div class="sub">${esc(b.role)} · ${esc(b.zone)}</div></div><div class="price">${esc(b.start)}–${esc(b.end)}<small>${esc(dlabel(b.date))}</small></div></div>
+  <div class="sub">${esc(shiftCost(b))}${b.note?" · "+esc(b.note):""}</div>
+  <div class="acts"><button class="btn ghost" data-act="bkopen" data-v="${esc(b.wk)}">Profilo</button><button class="btn ghost" data-act="bkdel" data-v="${b.id}">Annulla turno</button></div></div>`).join("")}</div>`
+ :`<div class="empty">${sel?"Nessun turno in questo giorno.":"Nessun turno fissato. Apri il profilo di una persona e premi Prenota turno, oppure prenota dalla chat."}</div>`}</div>
+ <div class="sub" style="text-align:center">In questa demo il calendario è salvato su questo dispositivo.</div></div>`;
+}
 function ownerAccount(){
  return `<div class="pad"><div class="panel"><div class="sub">Il tuo locale</div>${S.venue?`<div class="name">${esc(S.venue.name)}</div><div class="sub">${esc(S.venue.zone)} · profilo salvato</div>`:`<div class="name">Trattoria Il Girasole <span class="tagopt">esempio</span></div>
-  <div class="form"><input type="text" id="fname" maxlength="40" placeholder="Nome del tuo locale (di fantasia)" value="${esc(S.fname)}" aria-label="Nome del locale"><input type="text" id="fzone" maxlength="60" placeholder="Zona, es. Navigli" value="${esc(S.fzone||(S.loc?S.loc.label:""))}" aria-label="Zona">
+  <div class="form"><input type="text" id="fname" maxlength="40" placeholder="Nome del tuo locale (di fantasia)" value="${esc(S.fname)}" aria-label="Nome del locale">${zoneField()}
   <button class="btn ghost block" data-act="mkvenue" ${S.busy?"disabled":""}>${S.busy?"Salvo…":"Crea il profilo del locale"}</button>
   <div class="sub">Nome e zona soltanto: nessun dato personale. Usa nomi di fantasia, è una demo.</div></div>`}</div>
  <div class="panel" style="display:grid;gap:10px">
@@ -380,13 +415,16 @@ function workerHome(){
     <button class="btn ghost block" style="padding:9px 14px;font-size:14px" data-act="reqchat" data-v="${r.id}">Scrivi al locale</button>
    </div>`).join("")}</div></div></div>`;
 }
+function zoneField(){
+ return `<input type="text" id="fzone" maxlength="60" placeholder="Zona o città, es. Navigli, Milano" value="${esc(S.fzone)}" aria-label="Zona" autocomplete="off"><div class="sugg" id="sg-fzone"></div>
+ <button type="button" class="btn ghost block" data-act="geoform" ${S.locBusy?"disabled":""}>${S.locBusy?"Attendi…":S.fpos?"✓ Posizione impostata · aggiorna":"Usa la mia posizione"}</button>${S.fmsg?`<div class="sub" role="status">${esc(S.fmsg)}</div>`:""}`;
+}
 function workerProfileTab(){
  if(S.mine)return `<div class="pad"><div class="sub">Il tuo profilo è salvato: i titolari lo vedono sulla mappa.</div>${profileBody(S.mine,true)}</div>`;
  return `<div class="pad"><div class="panel"><div class="name">Crea il tuo profilo</div><div class="sub">Solo nome, mestiere e zona. Nessun dato personale: usa un nome di fantasia, è una demo.</div>
   <div class="form"><input type="text" id="fname" maxlength="40" placeholder="Nome, es. Anna R." value="${esc(S.fname)}" aria-label="Nome">
   <select id="frole" aria-label="Mestiere">${ROLES.slice(1).map(r=>`<option ${S.frole===r?"selected":""}>${r}</option>`).join("")}</select>
-  <input type="text" id="fzone" maxlength="60" placeholder="Zona, es. Navigli" value="${esc(S.fzone||(S.loc?S.loc.label:""))}" aria-label="Zona">
-  <button class="btn ghost block" data-act="locopen">${S.loc?"Posizione: "+esc(S.loc.label):"Scegli la posizione sulla mappa"}</button>
+  ${zoneField()}
   <button class="btn primary block" data-act="mkworker" ${S.busy?"disabled":""}>${S.busy?"Salvo…":"Salva il profilo"}</button></div></div>
   <div class="sub">Per vedere com’è un profilo completo, guarda quello di esempio qui sotto.</div>${profileBody(me(),true)}</div>`;
 }
@@ -398,6 +436,7 @@ function profileBody(w,own){
  <div class="sec"><h3>Disponibilità</h3><div class="days">${DAYS.map((d,i)=>`<div class="day ${w.days[i]?"y":""}">${d}</div>`).join("")}</div></div>
  <div class="sec"><h3>Esperienze</h3><div class="panel">${w.exp.map(e=>`<div class="exp"><div><b>${esc(e[0])}</b><div class="sub">${esc(e[1])}</div></div><div class="sub" style="white-space:nowrap">${esc(e[2])}</div></div>`).join("")}</div></div>
  <div class="sec"><h3>Lingue</h3><div class="meta">${w.langs.map(l=>`<span class="pill">${esc(l)}</span>`).join("")}</div></div>`}
+ ${bookingsFor(w).length?`<div class="panel" style="border-left:6px solid var(--teal)"><b>Turni fissati</b>${bookingsFor(w).map(b=>`<div class="sub">${esc(dlabel(b.date,true))} · ${esc(b.start)}–${esc(b.end)}</div>`).join("")}</div>`:""}
  <div class="sec"><h3>Recensioni (${w.rev.length})</h3>
   ${!own&&S.role==="owner"?(S.form?`<div class="panel" style="margin-bottom:10px"><div class="form">
     <div class="starpick" role="group" aria-label="Voto">${[1,2,3,4,5].map(n=>`<button class="${S.stars>=n?"f":""}" data-act="star" data-v="${n}" aria-label="${n} stelle">★</button>`).join("")}</div>
@@ -410,7 +449,7 @@ function profile(){
  const w=WORKERS.find(x=>x.id===S.profile);
  return `<div class="overlay"><div class="ohead"><button class="back" data-act="close" aria-label="Indietro">${ic.back}</button><div class="name">Profilo</div></div>
   <div class="obody">${profileBody(w,false)}</div>
-  <div class="cta"><button class="btn primary block" data-act="contact">Contatta ${esc(w.name.split(" ")[0])}</button></div></div>`;
+  <div class="cta" style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn ghost" data-act="contact">Contatta</button><button class="btn primary" data-act="book">Prenota turno</button></div></div>`;
 }
 function sheet(){
  const w=WORKERS.find(x=>x.id===S.profile);
@@ -426,12 +465,24 @@ function sheet(){
   <button class="btn ghost block" data-act="sheetclose">Chiudi</button></div></div>`;
  if(S.sheet==="chat")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>${esc(S.cctx?S.cctx.title:"")}</h3>
   <div class="chatlog" id="chatlog">${S.chat.map(m=>`<div class="bubble ${m[0]}">${esc(m[1])}</div>`).join("")}${S.typing?'<div class="bubble them typing" aria-label="sta scrivendo">•••</div>':""}</div>
+  ${S.cctx&&S.cctx.kind==="w"?`<button class="btn ${(CH[S.cctx.key]||{}).agreed?"primary":"ghost"} block" data-act="bookchat">Prenota turno${(CH[S.cctx.key]||{}).agreed?" (concordato in chat)":""}</button>`:""}
   <form class="msgform" data-act="send"><input type="text" id="msg" placeholder="Scrivi un messaggio" aria-label="Messaggio" autocomplete="off"><button class="btn dark" type="submit">Invia</button></form>
   <button class="btn ghost block" data-act="sheetclose">Chiudi</button></div></div>`;
+ if(S.sheet==="book"&&S.book){const b=S.book,bw=b.w;return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>Prenota ${esc(bw.name.split(" ")[0])}</h3>
+  <div class="sub">${esc(bw.role)} · ${esc(zoneOf(bw))}</div>
+  <div class="form">
+   <label class="lab">Giorno<input type="date" id="bk-date" min="${todayISO()}" value="${esc(b.date)}"></label>
+   <div class="two"><label class="lab">Dalle<input type="time" id="bk-start" value="${esc(b.start)}"></label><label class="lab">Alle<input type="time" id="bk-end" value="${esc(b.end)}"></label></div>
+   <label class="lab">Paga all’ora (€)<input type="number" id="bk-rate" min="5" max="60" step="0.5" value="${esc(b.rate)}"></label>
+   <input type="text" id="bk-note" maxlength="80" placeholder="Nota (facoltativa), es. servizio cena 40 coperti" value="${esc(b.note)}" aria-label="Nota">
+  </div>
+  <div class="sub" id="bk-sum" role="status">${esc(bookSummary())}</div>
+  <button class="btn primary block" data-act="bookok">Conferma turno</button><button class="btn ghost block" data-act="bookcancel">Annulla</button></div></div>`}
  if(S.sheet==="loc")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>Dove cerchi personale?</h3>
   <div class="sub">Il prototipo mostra persone di esempio attorno al punto che scegli.</div>
   <button class="btn dark block" data-act="geo" ${S.locBusy?"disabled":""}>${S.locBusy?"Attendi…":"Usa la mia posizione esatta"}</button>
   <form class="msgform" data-act="geoq"><input type="text" id="addr" placeholder="Città o indirizzo, es. Torino, via Roma 1" aria-label="Città o indirizzo" autocomplete="off"><button class="btn ghost" type="submit">Cerca</button></form>
+  <div class="sugg" id="sg-addr"></div>
   ${S.locMsg?`<div class="sub" role="status">${esc(S.locMsg)}</div>`:""}
   <button class="btn ghost block" data-act="sheetclose">${S.loc?"Chiudi":"Continua con Milano (esempio)"}</button></div></div>`;
  return "";
@@ -450,9 +501,9 @@ function draw(){
  if(!S.role)h=welcome();
  else{
   let body="";
-  if(S.role==="owner"){body=S.tab==="map"?ownerMap():S.tab==="list"?ownerList():ownerAccount();}
+  if(S.role==="owner"){body=S.tab==="map"?ownerMap():S.tab==="list"?ownerList():S.tab==="cal"?ownerCal():ownerAccount();}
   else body=S.tab==="req"?workerHome():workerProfileTab();
-  const t=S.role==="owner"?[["map","Mappa","map"],["list","Elenco","list"],["acc","Account","user"]]:[["req","Richieste","inbox"],["prof","Profilo","user"]];
+  const t=S.role==="owner"?[["map","Mappa","map"],["list","Elenco","list"],["cal","Calendario","cal"],["acc","Account","user"]]:[["req","Richieste","inbox"],["prof","Profilo","user"]];
   h=topbar()+`<div class="main">${body}</div>`+tabs(t)+(S.profile?profile():"")+sheet()+(S.toast?`<div class="toast" role="status">${esc(S.toast)}</div>`:"");
  }
  shell.innerHTML=h;
@@ -469,17 +520,20 @@ function setLoc(lat,lng,label){
  ORIGIN.lat=lat;ORIGIN.lng=lng;S.loc={label};S.sel=null;S.sheet=null;S.locMsg="";S.locBusy=false;MAP.lastR=null;
  draw();toast("Posizione impostata: "+label);
 }
-function useGeo(){
- if(!navigator.geolocation){S.locMsg="Questo browser non permette di leggere la posizione. Scrivi la città qui sotto.";draw();return}
+async function useGeo(){
  S.locBusy=true;S.locMsg="";draw();
- navigator.geolocation.getCurrentPosition(
-  p=>setLoc(p.coords.latitude,p.coords.longitude,"La tua posizione"),
-  ()=>{S.locBusy=false;S.locMsg="Posizione non disponibile. Controlla il permesso del browser oppure scrivi la città qui sotto.";draw()},
-  {enableHighAccuracy:true,timeout:12000,maximumAge:0});
+ try{
+  const p=await getPos();const lat=p.coords.latitude,lng=p.coords.longitude;
+  const rv=await reverse(lat,lng);
+  setLoc(lat,lng,(rv&&fLabel(rv,true))||"La tua posizione");
+ }catch(e){S.locBusy=false;S.locMsg=geoErr(e);draw()}
 }
 async function geocode(q){
  S.locBusy=true;S.locMsg="";draw();
  try{
+  let it=null;
+  try{const l=await photon(q);if(l.length)it=l[0]}catch(e){}
+  if(it){setLoc(it.lat,it.lng,fLabel(it.p)||q);return}
   const r=await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=it&q="+encodeURIComponent(q));
   const j=await r.json();
   if(!j.length){S.locBusy=false;S.locMsg="Non trovo questo indirizzo. Prova con città e via.";draw();return}
@@ -535,18 +589,23 @@ function fieldsKeep(){
 }
 async function createProfile(kind){
  fieldsKeep();
- const name=S.fname.trim(),zone=(S.fzone||(S.loc?S.loc.label:"")).trim();
+ const name=S.fname.trim();let zone=(S.fzone||"").trim(),pos=S.fpos;
  if(name.length<2){toast("Scrivi un nome di almeno 2 lettere.");return}
- if(zone.length<2){toast("Scrivi la zona, anche solo la città.");return}
  if(!sb||S.db!=="on"){toast("Il database non è raggiungibile da questa pagina.");return}
  S.busy=true;draw();
- const row={kind,name,zone_label:zone,lat:Math.round(ORIGIN.lat*1000)/1000,lng:Math.round(ORIGIN.lng*1000)/1000,role:kind==="worker"?S.frole:null};
+ if(!pos&&zone.length>=2){
+  try{const l=await photon(zone);if(l.length){pos={lat:l[0].lat,lng:l[0].lng}}}catch(e){}
+ }
+ if(!pos&&!zone&&S.loc){pos={lat:ORIGIN.lat,lng:ORIGIN.lng};zone=S.loc.label==="La tua posizione"?"Vicino a te":S.loc.label}
+ if(!pos){S.busy=false;draw();toast(zone.length<2?"Scrivi la zona o usa la tua posizione.":"Non trovo questa zona: scegli un suggerimento o usa la tua posizione.");return}
+ if(zone.length<2)zone="Vicino a te";
+ const row={kind,name,zone_label:zone,lat:Math.round(pos.lat*1000)/1000,lng:Math.round(pos.lng*1000)/1000,role:kind==="worker"?S.frole:null};
  const {data,error}=await sb.from("profiles").insert(row).select().single();
  S.busy=false;
  if(error||!data){draw();toast("Non sono riuscito a salvare. Riprova tra poco.");return}
  if(kind==="worker"){const w=fromRow(data);WORKERS.push(w);S.mine=w;store.set("turno_mine",data.id)}
  else{S.venue={name:data.name,zone:data.zone_label};store.set("turno_venue",data.id)}
- S.fname="";S.fzone="";draw();toast("Profilo salvato.");
+ S.fname="";S.fzone="";S.fpos=null;S.fposLabel="";S.fmsg="";draw();toast("Profilo salvato.");
 }
 async function saveReview(w,stars,body){
  const venue=S.venue?S.venue.name:"Trattoria Il Girasole";
@@ -557,6 +616,123 @@ async function saveReview(w,stars,body){
  w.rev.unshift([venue,stars,body||"Nessun commento.","adesso"]);
  return true;
 }
+
+/* ---------- Calendario turni ---------- */
+const BK=(()=>{let a=[];try{a=JSON.parse(store.get("turno_book")||"[]")}catch(e){}return Array.isArray(a)?a:[]})();
+const saveBK=()=>store.set("turno_book",JSON.stringify(BK));
+const pad=n=>String(n).padStart(2,"0");
+const iso=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const todayISO=()=>iso(new Date());
+const fromISO=s=>{const[a,b,c]=s.split("-").map(Number);return new Date(a,b-1,c)};
+const dlabel=(s,long)=>fromISO(s).toLocaleDateString("it-IT",long?{weekday:"long",day:"numeric",month:"long"}:{weekday:"short",day:"numeric",month:"short"});
+const wkey=w=>w.real?w.dbid:String(w.id);
+const mins=t=>{const[h,m]=(t||"0:0").split(":").map(Number);return h*60+(m||0)};
+const upcoming=()=>BK.filter(b=>b.date>=todayISO()).sort((a,b)=>(a.date+a.start).localeCompare(b.date+b.start));
+const bookingsFor=w=>upcoming().filter(b=>b.wk===wkey(w));
+const shiftCost=b=>{const h=(mins(b.end)-mins(b.start))/60;return h.toLocaleString("it-IT",{maximumFractionDigits:1})+" ore · "+b.rate+" € all’ora · totale "+Math.round(h*b.rate)+" €"};
+function dayToISO(day){
+ const d=new Date();
+ if(!day||day==="oggi")return iso(d);
+ if(day==="domani"){d.setDate(d.getDate()+1);return iso(d)}
+ if(day==="dopodomani"){d.setDate(d.getDate()+2);return iso(d)}
+ const i=WD.indexOf(day);if(i<0)return iso(d);
+ let add=(i-((d.getDay()+6)%7)+7)%7;if(add===0)add=7;d.setDate(d.getDate()+add);return iso(d);
+}
+function openBook(w,pre){
+ pre=pre||{};
+ const st=Math.min(Math.max(pre.start||19,0),22),en=Math.min(st+4,23);
+ S.book={w,date:pre.date||todayISO(),start:pad(st)+":00",end:pad(en)+":00",rate:pre.rate||w.rate||12,note:"",err:""};
+ S.sheet="book";
+}
+function bookSummary(){
+ const b=S.book;if(!b)return"";
+ const h=(mins(b.end)-mins(b.start))/60;
+ if(!(h>0))return "L’ora di fine deve essere dopo l’inizio.";
+ let t=`${h.toLocaleString("it-IT",{maximumFractionDigits:1})} ore · totale circa ${Math.round(h*(+b.rate||0))} €.`;
+ const w=b.w,wi=(fromISO(b.date).getDay()+6)%7;
+ if(!w.real&&w.days&&!w.days[wi])t+=` Di solito ${w.name.split(" ")[0]} non lavora il ${WD[wi]}: sarà una richiesta.`;
+ if(!w.real&&b.date===todayISO()&&!w.today)t+=" Oggi non è segnato come libero.";
+ return t;
+}
+function bookField(t){
+ const b=S.book;if(!b)return;
+ const k={ "bk-date":"date","bk-start":"start","bk-end":"end","bk-rate":"rate","bk-note":"note"}[t.id];
+ if(k)b[k]=t.value;
+ const sm=document.getElementById("bk-sum");if(sm)sm.textContent=bookSummary();
+}
+function bookConfirm(){
+ const b=S.book,w=b.w;
+ if(!b.date||b.date<todayISO()){toast("Scegli un giorno da oggi in poi.");return}
+ if(!(mins(b.end)>mins(b.start))){toast("L’ora di fine deve essere dopo l’inizio.");return}
+ const rate=+b.rate;if(!(rate>=5&&rate<=60)){toast("Scrivi una paga oraria tra 5 e 60 €.");return}
+ const clash=BK.find(x=>x.wk===wkey(w)&&x.date===b.date&&mins(x.start)<mins(b.end)&&mins(b.start)<mins(x.end));
+ if(clash){toast("Hai già un turno con questa persona in quell’orario.");return}
+ BK.push({id:Date.now(),wk:wkey(w),name:w.name,role:w.role,zone:zoneOf(w),date:b.date,start:b.start,end:b.end,rate,note:(b.note||"").trim(),venue:S.venue?S.venue.name:"Il tuo locale"});
+ saveBK();
+ const back=S.bookBack;S.sheet=back||null;S.bookBack=null;
+ if(back==="chat"&&S.cctx){S.chat.push(["them",`Perfetto, ho segnato ${dlabel(b.date,true)} dalle ${b.start} alle ${b.end}. Ci vediamo!`])}
+ S.book=null;S.cal.sel=null;draw();toast("Turno fissato: lo trovi in Calendario.");
+}
+
+/* ---------- Indirizzi (suggerimenti) e posizione ---------- */
+const GEO="https://photon.komoot.io";
+function fLabel(p,coarse){
+ let city=p.city||p.town||p.village||p.county||p.state||"";
+ if(!city&&["city","town","village"].includes(p.type))city=p.name||"";
+ const area=p.district||p.suburb||p.locality||(p.type==="district"||p.type==="locality"?p.name:"")||"";
+ if(coarse){const a=[area&&area!==city?area:"",city].filter(Boolean);return a.length?a.join(", "):(p.name||"")}
+ const street=p.street?p.street+(p.housenumber?" "+p.housenumber:""):(p.name||"");
+ return [street,city].filter((v,i,a)=>v&&a.indexOf(v)===i).join(", ");
+}
+async function photon(q){
+ const r=await fetch(GEO+"/api/?limit=5&q="+encodeURIComponent(q)+"&lat="+ORIGIN.lat+"&lon="+ORIGIN.lng);
+ const j=await r.json();
+ return(j.features||[]).map(f=>({lat:f.geometry.coordinates[1],lng:f.geometry.coordinates[0],p:f.properties||{}}));
+}
+async function reverse(lat,lng){
+ try{const r=await fetch(GEO+"/reverse?lat="+lat+"&lon="+lng);const j=await r.json();const f=j.features&&j.features[0];return f?f.properties:null}catch(e){return null}
+}
+function getPos(){
+ return new Promise((res,rej)=>{
+  if(!navigator.geolocation)return rej({code:0});
+  navigator.geolocation.getCurrentPosition(res,e=>{
+   if(e&&e.code===1)return rej(e);
+   navigator.geolocation.getCurrentPosition(res,rej,{enableHighAccuracy:false,timeout:15000,maximumAge:600000});
+  },{enableHighAccuracy:true,timeout:8000,maximumAge:0});
+ });
+}
+const geoErr=e=>e&&e.code===1?"Il permesso di posizione è bloccato per questo sito. Abilitalo nelle impostazioni del browser e riprova, oppure scrivi la città.":e&&e.code===0?"Questo browser non permette di leggere la posizione. Scrivi la città.":"Non riesco a leggere la posizione adesso. Riprova all’aperto o scrivi la città.";
+async function useGeoForm(){
+ S.locBusy=true;S.fmsg="";draw();
+ try{
+  const p=await getPos();const lat=p.coords.latitude,lng=p.coords.longitude;
+  const rv=await reverse(lat,lng);
+  S.fzone=(rv&&fLabel(rv,true))||"Vicino a te";S.fpos={lat,lng};S.fposLabel=S.fzone;S.fmsg="Posizione presa dal dispositivo. Salviamo solo la zona, non l’indirizzo esatto.";
+ }catch(e){S.fmsg=geoErr(e)}
+ S.locBusy=false;draw();
+}
+let sgT=null,SG={id:null,items:[]};
+shell.addEventListener("input",e=>{
+ const t=e.target;if(!t.id)return;
+ if(t.id.startsWith("bk-")){bookField(t);return}
+ if(t.id==="fname")S.fname=t.value;
+ if(t.id==="fzone"){S.fzone=t.value;if(S.fpos&&t.value!==S.fposLabel)S.fpos=null}
+ if(t.id==="addr"||t.id==="fzone"){
+  clearTimeout(sgT);const q=t.value.trim(),box=document.getElementById("sg-"+t.id);
+  if(!box)return;
+  if(q.length<3){box.innerHTML="";return}
+  sgT=setTimeout(async()=>{
+   try{
+    const items=await photon(q);
+    if(document.getElementById(t.id)!==t||t.value.trim()!==q)return;
+    const seen={},list=[];
+    items.forEach(it=>{const l=fLabel(it.p,t.id==="fzone")||it.p.name||"";if(l&&!seen[l]){seen[l]=1;list.push({...it,l})}});
+    SG={id:t.id,items:list};
+    box.innerHTML=list.map((it,i)=>`<button type="button" class="sg" data-act="pick" data-v="${i}">${esc(it.l)}</button>`).join("");
+   }catch(err){box.innerHTML=""}
+  },350);
+ }
+});
 
 /* ---------- Chat conversazionale (risposte guidate da regole) ---------- */
 const CH={};
@@ -589,6 +765,7 @@ function parse(t){
  o.whatQ=T(/cosa devo fare|mansioni|compiti|di cosa si tratta|che lavoro|cosa faccio|cosa serve/);
  o.mealQ=T(/pasto|mangiare|cena inclusa|pranzo|mangi/);
  o.dressQ=T(/divisa|vestit|abbigliament|grembiule|scarpe/);
+ o.bookQ=T(/prenot|calendari|fissar|segna/);
  o.covers=T(/coperti|persone|clienti|tavoli|evento|matrimonio|banchetto|aperitivo|cena|pranzo/);
  return o;
 }
@@ -629,6 +806,7 @@ function workerReply(ctx,t){
  if(o.expQ)P.push(w.years?`Lavoro da ${w.years} ${w.years===1?"anno":"anni"}${w.exp&&w.exp[0]?`, adesso da ${w.exp[0][0]}`:""}.`:"Sono all’inizio ma imparo in fretta; puoi leggere le recensioni sul mio profilo.");
  if(o.langQ)P.push(w.langs?`Parlo ${w.langs.map(l=>l.toLowerCase()).slice(0,-1).join(", ")}${w.langs.length>1?" e ":""}${w.langs[w.langs.length-1].toLowerCase()}.`:"Italiano, e me la cavo con l’inglese.");
  if(o.whereQ)P.push(`Sono in zona ${zoneOf(w)}, circa ${km(dist(w))} da te: ci arrivo senza problemi.`);
+ if(o.bookQ&&!o.yes)P.push("Certo, puoi fissare il turno nel calendario con il pulsante Prenota turno qui sotto.");
  if(o.docsQ)P.push("Per me va bene una ricevuta occasionale o il contratto che usate di solito, basta che sia in regola.");
  if(o.whatQ)P.push(`Faccio ${w.role.toLowerCase()}: dimmi cosa devo gestire e ci organizziamo.`);
  if(o.mealQ)P.push("Se c’è il pasto è un bonus, ma non è un problema.");
@@ -637,7 +815,7 @@ function workerReply(ctx,t){
  // conferma
  const ready=m.day&&(m.pay||!w.rate||!m.offer&&false);
  if(o.yes&&!busy&&!o.money){
-  if(m.day&&m.hour&&!m.agreed){m.agreed=true;P.push(`Perfetto, confermato: ${dayAt(m)}${m.pay?`, ${m.pay} € all’ora`:""}.`);P.push("Mandami pure l’indirizzo preciso. Ci vediamo lì!");return P}
+  if(m.day&&m.hour&&!m.agreed){m.agreed=true;P.push(`Perfetto, confermato: ${dayAt(m)}${m.pay?`, ${m.pay} € all’ora`:""}.`);P.push("Mandami pure l’indirizzo preciso. Se vuoi, fissa il turno nel calendario con il pulsante Prenota turno qui sotto.");return P}
   if(m.agreed){P.push(pick(["Tutto chiaro, ci vediamo.","Ricevuto!"]));return P}
  }
  if(o.thanks&&m.agreed)P.push("A presto!");
@@ -716,6 +894,18 @@ shell.addEventListener("click",e=>{
   case "twa":toast("Nell’app vera si apre WhatsApp con un messaggio già pronto.");return;
   case "chat":{const w=WORKERS.find(x=>x.id===S.profile);openChat({kind:"w",key:"w"+w.id,title:w.name,w});break}
   case "reqchat":{const r=REQUESTS.find(x=>x.id===+v);openChat({kind:"v",key:"r"+r.id,title:r.venue,r});break}
+  case "geoform":useGeoForm();return;
+  case "pick":{
+   const it=SG.items[+v];if(!it)return;
+   if(SG.id==="addr"){setLoc(it.lat,it.lng,it.l);return}
+   S.fzone=it.l;S.fpos={lat:it.lat,lng:it.lng};S.fposLabel=it.l;S.fmsg="";break}
+  case "book":{const w=WORKERS.find(x=>x.id===S.profile);S.bookBack=null;openBook(w);break}
+  case "bookchat":{const w=S.cctx.w,m=CH[S.cctx.key]||{};S.bookBack="chat";openBook(w,{date:dayToISO(m.day),start:m.hour||19,rate:m.pay});break}
+  case "bookok":bookConfirm();return;
+  case "bookcancel":S.sheet=S.bookBack||null;S.bookBack=null;S.book=null;break;
+  case "calday":S.cal.sel=S.cal.sel===v?null:v;break;
+  case "bkdel":{const i=BK.findIndex(x=>String(x.id)===v);if(i>=0){BK.splice(i,1);saveBK()}draw();toast("Turno annullato.");return}
+  case "bkopen":{const w=WORKERS.find(x=>wkey(x)===v);if(!w){toast("Questo profilo non è più disponibile.");return}S.profile=w.id;S.form=false;S.stars=0;S.draft="";S.chat=[];break}
   case "mkworker":createProfile("worker");return;
   case "mkvenue":createProfile("venue");return;
   case "newrev":S.form=true;break;
