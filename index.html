@@ -90,6 +90,8 @@ h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
 .maplabel b{color:var(--teal)}
 .preview{position:absolute;left:12px;right:12px;bottom:12px;background:var(--card);border-radius:18px;padding:12px;display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;box-shadow:0 10px 30px rgba(16,32,28,.28);text-align:left;z-index:1000}
 .maplabel{z-index:1000}
+.locbtn{position:absolute;right:12px;top:12px;z-index:1000;background:rgba(255,255,255,.95);border-radius:999px;padding:6px 12px;font-size:12.5px;font-weight:700;display:flex;gap:6px;align-items:center;max-width:55%;box-shadow:0 2px 8px rgba(16,32,28,.18)}
+.locbtn span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mapbox.real{width:100%;height:100%;aspect-ratio:auto;isolation:isolate}
 .lpin{background:none;border:0}
 .lpin .pin{position:relative;margin:0}
@@ -212,11 +214,18 @@ const REQUESTS=[
 ];
 
 /* ---------- Stato ---------- */
-const S={role:null,tab:"map",roleFilter:"Tutti",radius:2,onlyToday:false,sel:null,sub:false,profile:null,sheet:null,form:false,stars:0,chat:[],toast:""};
+const S={loc:null,locMsg:"",locBusy:false,locAsked:false,role:null,tab:"map",roleFilter:"Tutti",radius:2,onlyToday:false,sel:null,sub:false,profile:null,sheet:null,form:false,stars:0,chat:[],toast:""};
 const me=()=>WORKERS[0];
 
 /* ---------- Utilità ---------- */
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+function zoneOf(w){
+ if(!S.loc)return w.zone;
+ const dx=w.x-CENTER.x,dy=w.y-CENTER.y;
+ if(Math.hypot(dx,dy)/KM<0.8)return "Centro zona";
+ const a=(Math.atan2(-dy,dx)*180/Math.PI+360)%360;
+ return "Zona "+["Est","Nord-est","Nord","Nord-ovest","Ovest","Sud-ovest","Sud","Sud-est"][Math.round(a/45)%8];
+}
 const dist=w=>Math.hypot(w.x-CENTER.x,w.y-CENTER.y)/KM;
 const km=d=>d.toFixed(1).replace(".",",")+" km";
 const avg=w=>w.rev.reduce((a,r)=>a+r[1],0)/w.rev.length;
@@ -244,14 +253,14 @@ function mapSVG(){
  <g fill="#cfe3c8"><rect x="28" y="38" width="96" height="70" rx="14"/><rect x="288" y="428" width="86" height="64" rx="14"/><rect x="172" y="62" width="64" height="40" rx="12"/><rect x="40" y="470" width="70" height="56" rx="12"/></g>
  <path d="M-10 470C90 436 160 506 250 474S380 442 410 452" fill="none" stroke="#bcd9d6" stroke-width="13" stroke-linecap="round"/>
  <g fill="none" stroke="#fff" stroke-linecap="round"><path d="M-10 120L410 162" stroke-width="9"/><path d="M62 -10L122 570" stroke-width="8"/><path d="M-10 402C150 382 250 424 410 362" stroke-width="9"/><path d="M302 -10L258 570" stroke-width="8"/><circle cx="200" cy="290" r="150" stroke-width="6"/><path d="M-10 240L410 330" stroke-width="5"/></g>
- <g font-family="Instrument Sans,Arial" font-size="9.5" font-weight="700" letter-spacing="1.6" fill="#7e8f89"><text x="150" y="96">BRERA</text><text x="195" y="136">ISOLA</text><text x="262" y="96">NOLO</text><text x="280" y="260">P. VENEZIA</text><text x="150" y="352">NAVIGLI</text><text x="160" y="420">P. ROMANA</text><text x="300" y="200">CITTÀ STUDI</text><text x="330" y="330">LAMBRATE</text><text x="22" y="318">LORENTEGGIO</text><text x="100" y="164">GARIBALDI</text></g>
+ ${S.loc?"":`<g font-family="Instrument Sans,Arial" font-size="9.5" font-weight="700" letter-spacing="1.6" fill="#7e8f89"><text x="150" y="96">BRERA</text><text x="195" y="136">ISOLA</text><text x="262" y="96">NOLO</text><text x="280" y="260">P. VENEZIA</text><text x="150" y="352">NAVIGLI</text><text x="160" y="420">P. ROMANA</text><text x="300" y="200">CITTÀ STUDI</text><text x="330" y="330">LAMBRATE</text><text x="22" y="318">LORENTEGGIO</text><text x="100" y="164">GARIBALDI</text></g>`}
  <circle cx="${CENTER.x}" cy="${CENTER.y}" r="${r}" fill="#0f6b63" fill-opacity=".07" stroke="#0f6b63" stroke-width="1.6" stroke-dasharray="5 5"/>
  <circle cx="${CENTER.x}" cy="${CENTER.y}" r="14" fill="#0f6b63" fill-opacity=".18"/><circle cx="${CENTER.x}" cy="${CENTER.y}" r="6.5" fill="#0f6b63" stroke="#fff" stroke-width="3"/>
  </svg>`;
 }
 
 /* ---------- Mappa reale (se raggiungibile), altrimenti mappa disegnata ---------- */
-const MAP={mode:"svg",map:null,layer:null,circle:null,el:null,holder:null,lastR:null,ok:false};
+const MAP={user:null,mode:"svg",map:null,layer:null,circle:null,el:null,holder:null,lastR:null,ok:false};
 const ORIGIN={lat:45.4642,lng:9.19};
 function ll(w){
  const lat=ORIGIN.lat-(w.y-CENTER.y)/KM/111.32;
@@ -270,7 +279,7 @@ function initReal(){
   t.on("tileload",()=>{if(!MAP.ok){MAP.ok=true;MAP.mode="real";draw()}});
   t.addTo(m);
   MAP.layer=L.layerGroup().addTo(m);
-  L.circleMarker([ORIGIN.lat,ORIGIN.lng],{radius:7,color:"#fff",weight:3,fillColor:"#0f6b63",fillOpacity:1,interactive:false}).addTo(m);
+  MAP.user=L.circleMarker([ORIGIN.lat,ORIGIN.lng],{radius:7,color:"#fff",weight:3,fillColor:"#0f6b63",fillOpacity:1,interactive:false}).addTo(m);
  }catch(e){MAP.map=null}
 }
 function syncReal(){
@@ -278,6 +287,7 @@ function syncReal(){
  if(MAP.el.parentNode!==box)box.appendChild(MAP.el);
  MAP.map.invalidateSize({animate:false});
  MAP.layer.clearLayers();
+ MAP.user.setLatLng([ORIGIN.lat,ORIGIN.lng]);
  visible().forEach(w=>{
   const icon=L.divIcon({className:"lpin",html:`<button class="pin ${w.today?"on":""}" aria-pressed="${S.sel===w.id}" aria-label="${esc(w.name)}, ${esc(w.role)}">${esc(initials(w.name))}</button>`,iconSize:[38,38],iconAnchor:[19,19]});
   const mk=L.marker(ll(w),{icon,keyboard:false,zIndexOffset:S.sel===w.id?1000:0});
@@ -319,12 +329,13 @@ function ownerMap(){
  return `${filters()}<div class="mapwrap"><div class="mapbox ${MAP.mode==="real"?"real":""}">${MAP.mode==="real"?"":mapSVG()}
   ${MAP.mode==="real"?"":vis.map(w=>`<button class="pin ${w.today?"on":""}" style="left:${w.x/4}%;top:${w.y/5.6}%" aria-pressed="${S.sel===w.id}" aria-label="${esc(w.name)}, ${esc(w.role)}" data-act="pin" data-v="${w.id}">${esc(initials(w.name))}</button>`).join("")}
   </div>
+  <button class="locbtn" data-act="locopen" aria-label="Cambia posizione"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg><span>${esc(S.loc?S.loc.label:"Milano (esempio)")}</span></button>
   <div class="maplabel"><b>${vis.length}</b> ${vis.length===1?"persona":"persone"} nel raggio</div>
-  ${sel?`<button class="preview" data-act="open" data-v="${sel.id}">${av(sel)}<div><div class="name">${esc(sel.name)}</div><div class="sub">${esc(sel.role)} · ${esc(sel.zone)}</div><div class="meta"><span><span class="star">★</span> <b>${rating(sel)}</b> (${sel.rev.length})</span><span>${km(dist(sel))}</span><span class="pill ${sel.today?"ok":""}"><i></i>${sel.today?"Libero oggi":"Da domani"}</span></div></div><div class="price">${sel.rate} €<small>all’ora</small></div></button>`:""}
+  ${sel?`<button class="preview" data-act="open" data-v="${sel.id}">${av(sel)}<div><div class="name">${esc(sel.name)}</div><div class="sub">${esc(sel.role)} · ${esc(zoneOf(sel))}</div><div class="meta"><span><span class="star">★</span> <b>${rating(sel)}</b> (${sel.rev.length})</span><span>${km(dist(sel))}</span><span class="pill ${sel.today?"ok":""}"><i></i>${sel.today?"Libero oggi":"Da domani"}</span></div></div><div class="price">${sel.rate} €<small>all’ora</small></div></button>`:""}
  </div>`;
 }
 function wcard(w){
- return `<button class="wcard" data-act="open" data-v="${w.id}">${av(w)}<div><div class="name">${esc(w.name)}</div><div class="sub">${esc(w.role)} · ${esc(w.zone)}</div>
+ return `<button class="wcard" data-act="open" data-v="${w.id}">${av(w)}<div><div class="name">${esc(w.name)}</div><div class="sub">${esc(w.role)} · ${esc(zoneOf(w))}</div>
  <div class="meta"><span><span class="star">★</span> <b>${rating(w)}</b> (${w.rev.length})</span><span>${km(dist(w))}</span><span class="pill ${w.today?"ok":""}"><i></i>${w.today?"Libero oggi":"Da domani"}</span></div></div>
  <div class="price">${w.rate} €<small>all’ora</small></div></button>`;
 }
@@ -345,7 +356,7 @@ function ownerAccount(){
 function workerHome(){
  const w=me();
  return `<div class="pad">
-  <div class="panel" style="display:grid;gap:10px"><div style="display:flex;gap:12px;align-items:center">${av(w)}<div><div class="name">${esc(w.name)}</div><div class="sub">${esc(w.role)} · ${esc(w.zone)}</div></div></div>
+  <div class="panel" style="display:grid;gap:10px"><div style="display:flex;gap:12px;align-items:center">${av(w)}<div><div class="name">${esc(w.name)}</div><div class="sub">${esc(w.role)} · ${esc(zoneOf(w))}</div></div></div>
   <button class="switch" role="switch" aria-checked="${w.today}" data-act="myavail"><span class="track"></span>Disponibile oggi</button>
   <div class="sub">I titolari vicino a te vedono questo stato sulla mappa.</div></div>
   <div class="sec"><h3>Richieste ricevute</h3><div class="reqs">${REQUESTS.map(r=>`
@@ -359,7 +370,7 @@ function workerProfileTab(){
  return `<div class="pad"><div class="sub">Così ti vedono i titolari.</div>${profileBody(me(),true)}</div>`;
 }
 function profileBody(w,own){
- return `<div class="hero">${av(w,"lg")}<div><h2>${esc(w.name)}</h2><div class="sub">${esc(w.role)} · ${esc(w.zone)}</div>
+ return `<div class="hero">${av(w,"lg")}<div><h2>${esc(w.name)}</h2><div class="sub">${esc(w.role)} · ${esc(zoneOf(w))}</div>
   <div class="meta"><span class="pill ${w.today?"ok":""}"><i></i>${w.today?"Libero oggi":"Da domani"}</span></div></div></div>
  <div class="stats"><div class="stat"><b><span class="star">★</span> ${rating(w)}</b><span>${w.rev.length} recensioni</span></div><div class="stat"><b>${w.years}</b><span>${w.years===1?"anno":"anni"} di lavoro</span></div><div class="stat"><b>${w.rate} €</b><span>all’ora</span></div></div>
  <div class="panel">${esc(w.bio)}</div>
@@ -396,6 +407,12 @@ function sheet(){
   <div class="chatlog" id="chatlog">${S.chat.map(m=>`<div class="bubble ${m[0]}">${esc(m[1])}</div>`).join("")}</div>
   <form class="msgform" data-act="send"><input type="text" id="msg" placeholder="Scrivi un messaggio" aria-label="Messaggio" autocomplete="off"><button class="btn dark" type="submit">Invia</button></form>
   <button class="btn ghost block" data-act="sheetclose">Chiudi</button></div></div>`;
+ if(S.sheet==="loc")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>Dove cerchi personale?</h3>
+  <div class="sub">Il prototipo mostra persone di esempio attorno al punto che scegli.</div>
+  <button class="btn dark block" data-act="geo" ${S.locBusy?"disabled":""}>${S.locBusy?"Attendi…":"Usa la mia posizione esatta"}</button>
+  <form class="msgform" data-act="geoq"><input type="text" id="addr" placeholder="Città o indirizzo, es. Torino, via Roma 1" aria-label="Città o indirizzo" autocomplete="off"><button class="btn ghost" type="submit">Cerca</button></form>
+  ${S.locMsg?`<div class="sub" role="status">${esc(S.locMsg)}</div>`:""}
+  <button class="btn ghost block" data-act="sheetclose">${S.loc?"Chiudi":"Continua con Milano (esempio)"}</button></div></div>`;
  return "";
 }
 function tabs(list){
@@ -425,15 +442,39 @@ function draw(){
  const cl=document.getElementById("chatlog");if(cl)cl.scrollTop=cl.scrollHeight;
 }
 
+/* ---------- Posizione ---------- */
+function setLoc(lat,lng,label){
+ ORIGIN.lat=lat;ORIGIN.lng=lng;S.loc={label};S.sel=null;S.sheet=null;S.locMsg="";S.locBusy=false;MAP.lastR=null;
+ draw();toast("Posizione impostata: "+label);
+}
+function useGeo(){
+ if(!navigator.geolocation){S.locMsg="Questo browser non permette di leggere la posizione. Scrivi la città qui sotto.";draw();return}
+ S.locBusy=true;S.locMsg="";draw();
+ navigator.geolocation.getCurrentPosition(
+  p=>setLoc(p.coords.latitude,p.coords.longitude,"La tua posizione"),
+  ()=>{S.locBusy=false;S.locMsg="Posizione non disponibile. Controlla il permesso del browser oppure scrivi la città qui sotto.";draw()},
+  {enableHighAccuracy:true,timeout:12000,maximumAge:0});
+}
+async function geocode(q){
+ S.locBusy=true;S.locMsg="";draw();
+ try{
+  const r=await fetch("https://nominatim.openstreetmap.org/search?format=json&limit=1&accept-language=it&q="+encodeURIComponent(q));
+  const j=await r.json();
+  if(!j.length){S.locBusy=false;S.locMsg="Non trovo questo indirizzo. Prova con città e via.";draw();return}
+  const label=j[0].display_name.split(",").slice(0,2).join(",").trim();
+  setLoc(+j[0].lat,+j[0].lon,label);
+ }catch(e){S.locBusy=false;S.locMsg="La ricerca non è disponibile in questa pagina. Funziona sul sito pubblicato.";draw()}
+}
+
 /* ---------- Azioni ---------- */
 shell.addEventListener("click",e=>{
  const el=e.target.closest("[data-act]");if(!el)return;
  const a=el.dataset.act,v=el.dataset.v;
  const ta=document.getElementById("rtext");if(ta)S.draft=ta.value;
  if(a==="scrim"){if(e.target===el){S.sheet=null;draw()}return}
- if(a==="send")return;
+ if(a==="send"||a==="geoq")return;
  switch(a){
-  case "role":S.role=v;S.tab=v==="owner"?"map":"req";break;
+  case "role":S.role=v;S.tab=v==="owner"?"map":"req";if(v==="owner"&&!S.locAsked){S.locAsked=true;S.sheet="loc";S.locMsg=""}break;
   case "switch":S.role=null;S.profile=null;S.sheet=null;S.sel=null;break;
   case "tab":S.tab=v;break;
   case "rf":S.roleFilter=v;S.sel=null;break;
@@ -448,6 +489,8 @@ shell.addEventListener("click",e=>{
   case "contact":S.sheet=S.sub?"contact":"pay";break;
   case "paynow":S.sub=true;S.sheet="contact";break;
   case "sheetclose":S.sheet=null;break;
+  case "locopen":S.sheet="loc";S.locMsg="";break;
+  case "geo":useGeo();return;
   case "tcall":toast("Nell’app vera parte la chiamata al numero del lavoratore.");return;
   case "twa":toast("Nell’app vera si apre WhatsApp con un messaggio già pronto.");return;
   case "chat":{const w=WORKERS.find(x=>x.id===S.profile);S.chat=[["them","Ciao! Dimmi pure, di che turno hai bisogno?"]];S.sheet="chat";break}
@@ -465,6 +508,7 @@ shell.addEventListener("click",e=>{
 });
 shell.addEventListener("submit",e=>{
  e.preventDefault();
+ if(e.target.dataset.act==="geoq"){const q=document.getElementById("addr").value.trim();if(q)geocode(q);return}
  const i=document.getElementById("msg");const t=i.value.trim();if(!t)return;
  S.chat.push(["me",t]);draw();
  setTimeout(()=>{if(S.sheet==="chat"){S.chat.push(["them","Sì, ci sono. A che ora ti serve?"]);draw()}},1000);
