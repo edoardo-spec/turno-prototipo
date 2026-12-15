@@ -170,6 +170,7 @@ h1,h2,h3{font-family:var(--f-display);margin:0;text-wrap:balance}
 .bubble.me{justify-self:end;background:var(--ink);color:#fff;border-bottom-right-radius:4px}
 .bubble.them{justify-self:start;background:#e5eae6;border-bottom-left-radius:4px}
 .msgform{display:flex;gap:8px}
+.bubble.typing{letter-spacing:3px;color:var(--mute)}
 .tagopt{font-size:11px;font-weight:700;background:var(--tealsoft);color:var(--teal);padding:2px 8px;border-radius:999px;margin-left:6px;vertical-align:middle}
 
 /* --- Vista lavoratore --- */
@@ -215,7 +216,7 @@ const REQUESTS=[
 ];
 
 /* ---------- Stato ---------- */
-const S={loc:null,locMsg:"",locBusy:false,locAsked:false,role:null,tab:"map",roleFilter:"Tutti",radius:2,onlyToday:false,sel:null,sub:false,profile:null,sheet:null,form:false,stars:0,chat:[],toast:"",db:"off",mine:null,venue:null,fname:"",frole:"Cameriere",fzone:"",busy:false};
+const S={loc:null,locMsg:"",locBusy:false,locAsked:false,role:null,tab:"map",roleFilter:"Tutti",radius:2,onlyToday:false,sel:null,sub:false,profile:null,sheet:null,form:false,stars:0,chat:[],toast:"",db:"off",typing:false,cctx:null,mine:null,venue:null,fname:"",frole:"Cameriere",fzone:"",busy:false};
 const me=()=>WORKERS[0];
 
 /* ---------- Utilità ---------- */
@@ -376,6 +377,7 @@ function workerHome(){
     <div class="top"><div><div class="name">${esc(r.venue)}</div><div class="sub">${esc(r.role)} · ${esc(r.when)}</div></div><div class="price">${r.pay} €<small>${r.dist}</small></div></div>
     ${r.state==="new"?`<div class="acts"><button class="btn dark" data-act="req" data-v="${r.id}:ok">Accetta</button><button class="btn ghost" data-act="req" data-v="${r.id}:no">Rifiuta</button></div>`
      :r.state==="ok"?`<span class="pill ok"><i></i>Accettata · il locale riceve il tuo contatto</span>`:`<span class="pill">Rifiutata</span>`}
+    <button class="btn ghost block" style="padding:9px 14px;font-size:14px" data-act="reqchat" data-v="${r.id}">Scrivi al locale</button>
    </div>`).join("")}</div></div></div>`;
 }
 function workerProfileTab(){
@@ -422,8 +424,8 @@ function sheet(){
   <div class="contactrow"><button class="btn dark" data-act="tcall">Chiama</button><button class="btn dark" data-act="twa">WhatsApp</button></div>`}
   <button class="btn ghost block" data-act="chat">Scrivi nell’app <span class="tagopt">Opzione</span></button>
   <button class="btn ghost block" data-act="sheetclose">Chiudi</button></div></div>`;
- if(S.sheet==="chat")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>${esc(w.name)}</h3>
-  <div class="chatlog" id="chatlog">${S.chat.map(m=>`<div class="bubble ${m[0]}">${esc(m[1])}</div>`).join("")}</div>
+ if(S.sheet==="chat")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>${esc(S.cctx?S.cctx.title:"")}</h3>
+  <div class="chatlog" id="chatlog">${S.chat.map(m=>`<div class="bubble ${m[0]}">${esc(m[1])}</div>`).join("")}${S.typing?'<div class="bubble them typing" aria-label="sta scrivendo">•••</div>':""}</div>
   <form class="msgform" data-act="send"><input type="text" id="msg" placeholder="Scrivi un messaggio" aria-label="Messaggio" autocomplete="off"><button class="btn dark" type="submit">Invia</button></form>
   <button class="btn ghost block" data-act="sheetclose">Chiudi</button></div></div>`;
  if(S.sheet==="loc")return `<div class="scrim" data-act="scrim"><div class="sheet"><div class="grab"></div><h3>Dove cerchi personale?</h3>
@@ -458,6 +460,7 @@ function draw(){
  const nl=shell.querySelector(".main .list,.main .pad");if(nl)nl.scrollTop=st;
  const ob1=shell.querySelector(".obody");if(ob1)ob1.scrollTop=os;
  const nc=shell.querySelector(".chips");if(nc)nc.scrollLeft=cs;
+ const mi=document.getElementById("msg");if(mi&&S.sheet==="chat")mi.focus({preventScroll:true});
  const cl=document.getElementById("chatlog");if(cl)cl.scrollTop=cl.scrollHeight;
 }
 
@@ -555,6 +558,134 @@ async function saveReview(w,stars,body){
  return true;
 }
 
+/* ---------- Chat conversazionale (risposte guidate da regole) ---------- */
+const CH={};
+const mem=k=>CH[k]||(CH[k]={day:null,hour:null,pay:null,agreed:false,n:0,asked:0});
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+const WD=["lunedì","martedì","mercoledì","giovedì","venerdì","sabato","domenica"];
+const WDK=["luned","marted","mercoled","gioved","venerd","sabato","domenica"];
+function parse(t){
+ const x=" "+t.toLowerCase()+" ";const T=re=>re.test(x);
+ const o={};
+ o.greet=T(/[\s,.!]+(ciao|salve|buongiorno|buonasera|buon pomeriggio|ehi|hey)[\s,.!?]/);
+ o.thanks=T(/grazie|gentilissim/);
+ o.bye=T(/a dopo|ci sentiamo|arrivederci|a presto|buona serata|buona giornata|ci vediamo/);
+ o.yes=T(/[\s,.!]+(ok|okay|va bene|vabene|perfetto|d'accordo|daccordo|confermo|confermato|affare fatto|certo|volentieri|benissimo|accetto|ci sto|ci sono)[\s,.!?]/);
+ if(!o.yes&&t.trim().length<25&&/^(sì|si)([\s,.!?]|$)/i.test(t.trim()))o.yes=true;
+ o.no=T(/non posso|non riesco|purtroppo|meglio di no|non sono (libero|libera|disponibile)|rifiuto|non mi interessa/);
+ const mo=x.match(/(\d{1,3})(?:[,.]\d+)?\s*(€|eur|euro)/)||x.match(/€\s*(\d{1,3})/);
+ o.money=mo?+mo[1]:null;
+ const hr=x.match(/(?:dalle|alle|ore|verso|per le|h)\s*(\d{1,2})(?:[:.](\d{2}))?/)||x.match(/\b(\d{1,2})[:.](\d{2})\b/);
+ o.hour=hr&&+hr[1]<=24?+hr[1]:null;
+ o.day=T(/dopodomani/)?"dopodomani":T(/domani/)?"domani":T(/stasera|stanotte|oggi|questa sera|adesso/)?"oggi":null;
+ if(!o.day){const i=WDK.findIndex(k=>x.includes(k));if(i>=0)o.day=WD[i]}
+ o.availQ=T(/liber[oa]|disponibil|puoi|potresti|riesci|ci sei|sei dei nostri|ti va/);
+ o.payQ=T(/quanto|paga\b|compenso|tariffa|costo|all'ora|a ora|retribuz|pagat/);
+ o.expQ=T(/esperienz|da quanto|quanti anni|dove hai lavorato|curriculum|hai già lavorato/);
+ o.langQ=T(/lingu|parli|inglese|francese|spagnolo|tedesco/);
+ o.whereQ=T(/dove|zona|indirizzo|distanza|lontan|raggiung|come arrivo|posizione/);
+ o.whenQ=T(/quando|a che ora|che ora|orario|turno|durata|fino a quando|finisc/);
+ o.docsQ=T(/document|contratto|partita iva|libretto|haccp|regolare|ricevuta|occasionale/);
+ o.whatQ=T(/cosa devo fare|mansioni|compiti|di cosa si tratta|che lavoro|cosa faccio|cosa serve/);
+ o.mealQ=T(/pasto|mangiare|cena inclusa|pranzo|mangi/);
+ o.dressQ=T(/divisa|vestit|abbigliament|grembiule|scarpe/);
+ o.covers=T(/coperti|persone|clienti|tavoli|evento|matrimonio|banchetto|aperitivo|cena|pranzo/);
+ return o;
+}
+const dayAt=(m)=>m.day?(m.day==="oggi"?"stasera":m.day)+(m.hour?" alle "+m.hour:""):"";
+function workerReply(ctx,t){
+ const w=ctx.w,m=mem(ctx.key),o=parse(t),P=[];m.n++;
+ const first=w.name.split(" ")[0],f=/a$/i.test(first)&&!/^(luca|mattia|nicola|andrea)$/i.test(first);
+ const lib=f?"libera":"libero";
+ if(o.day)m.day=o.day;if(o.hour)m.hour=o.hour;
+ // disponibilità sul giorno richiesto
+ let busy=false,alt=null;
+ if(o.day){
+  const wi=WD.indexOf(o.day);
+  if(o.day==="oggi"&&!w.today){busy=true;alt="domani"}
+  else if(wi>=0&&w.days&&!w.days[wi]){busy=true;const n=w.days.findIndex((v,i)=>i!==wi&&v);alt=n>=0?WD[n]:null}
+ }
+ if(o.bye)return[pick(["Perfetto, a dopo!","Ottimo, ci sentiamo.","A presto, buon lavoro!"])];
+ if(o.no&&!o.availQ&&m.n>1)return["Nessun problema, grazie per avermelo detto. Se serve ancora, scrivimi pure."];
+ if(o.thanks&&!o.money&&!o.day)P.push(pick(["Figurati!","Di niente, ci mancherebbe."]));
+ if(o.greet&&m.n===1&&!o.day)P.push(pick(["Ciao! Dimmi pure, di che turno hai bisogno?","Buongiorno! Certo, raccontami: che giorno e che tipo di servizio?"]));
+ else if(o.greet&&m.n>1)P.push("Ciao, ci sono.");
+ if(busy){
+  P.push(o.day==="oggi"?`Oggi purtroppo non sono ${lib}${alt?", da domani sì":""}.`:`${o.day[0].toUpperCase()+o.day.slice(1)} non lavoro${alt?`, ma sono ${lib} ${alt}`:""}.`);
+  m.day=null;
+ }else if(o.day&&!o.yes&&!o.payQ){
+  P.push(pick([`${o.day==="oggi"?"Stasera":o.day[0].toUpperCase()+o.day.slice(1)} sono ${lib}, nessun problema.`,`Sì, ${o.day==="oggi"?"stasera":o.day} ci sono.`]));
+ }
+ if(o.covers&&!o.greet&&m.n<=3&&!busy)P.push(pick(["Ok, chiaro il tipo di servizio.","Capito, mi sembra un turno adatto a me."]));
+ if(o.money!=null){
+  m.offer=o.money;
+  if(w.rate){
+   if(o.money>=w.rate){m.pay=o.money;P.push(pick([`${o.money} € all’ora va bene.`,`Per ${o.money} € all’ora ci sto.`]))}
+   else if(o.money>=w.rate-2){m.pay=o.money;P.push(`Di solito faccio ${w.rate} €, ma per ${o.money} € all’ora ci sto se il turno è lungo.`)}
+   else{P.push(`Con ${o.money} € all’ora faccio fatica: la mia tariffa è ${w.rate} €. Se riesci ad avvicinarti ne parliamo.`)}
+  }else{m.pay=o.money;P.push("Va bene, ci sta.")}
+ }
+ if(o.payQ&&o.money==null)P.push(w.rate?`Di solito ${w.rate} € all’ora, a seconda di orario e durata del turno.`:"Per la paga ci mettiamo d’accordo, dimmi tu cosa avevi in mente.");
+ if(o.expQ)P.push(w.years?`Lavoro da ${w.years} ${w.years===1?"anno":"anni"}${w.exp&&w.exp[0]?`, adesso da ${w.exp[0][0]}`:""}.`:"Sono all’inizio ma imparo in fretta; puoi leggere le recensioni sul mio profilo.");
+ if(o.langQ)P.push(w.langs?`Parlo ${w.langs.map(l=>l.toLowerCase()).slice(0,-1).join(", ")}${w.langs.length>1?" e ":""}${w.langs[w.langs.length-1].toLowerCase()}.`:"Italiano, e me la cavo con l’inglese.");
+ if(o.whereQ)P.push(`Sono in zona ${zoneOf(w)}, circa ${km(dist(w))} da te: ci arrivo senza problemi.`);
+ if(o.docsQ)P.push("Per me va bene una ricevuta occasionale o il contratto che usate di solito, basta che sia in regola.");
+ if(o.whatQ)P.push(`Faccio ${w.role.toLowerCase()}: dimmi cosa devo gestire e ci organizziamo.`);
+ if(o.mealQ)P.push("Se c’è il pasto è un bonus, ma non è un problema.");
+ if(o.dressQ)P.push("Ho la mia divisa; se ne avete una particolare dimmelo prima.");
+ if(o.whenQ&&!o.day)P.push(m.day?`Per me va bene ${dayAt(m)}.`:"Dimmi giorno e orario e ti dico subito se ci sono.");
+ // conferma
+ const ready=m.day&&(m.pay||!w.rate||!m.offer&&false);
+ if(o.yes&&!busy&&!o.money){
+  if(m.day&&m.hour&&!m.agreed){m.agreed=true;P.push(`Perfetto, confermato: ${dayAt(m)}${m.pay?`, ${m.pay} € all’ora`:""}.`);P.push("Mandami pure l’indirizzo preciso. Ci vediamo lì!");return P}
+  if(m.agreed){P.push(pick(["Tutto chiaro, ci vediamo.","Ricevuto!"]));return P}
+ }
+ if(o.thanks&&m.agreed)P.push("A presto!");
+ // domanda successiva
+ if(!m.agreed){
+  if(P.length===0)P.push(pick(["Ok, capito.","Va bene.","Chiaro."]));
+  if(!m.day)P.push(pick(["Che giorno ti servo?","Per che giorno è?"]));
+  else if(!m.hour)P.push("A che ora devo essere lì e fino a quando?");
+  else if(!m.pay&&w.rate)P.push("E come paga come siamo messi?");
+  else if(m.day&&m.hour)P.push(`Riepilogo: ${dayAt(m)}${m.pay?`, ${m.pay} € all’ora`:""}. Confermi?`);
+ }
+ return P;
+}
+const TASKS={Cameriera:"servizio ai tavoli e comande",Cameriere:"servizio ai tavoli e comande",Cuoco:"partita di cucina e preparazioni",Cuoca:"partita di cucina e preparazioni","Aiuto cuoca":"mise en place e supporto in cucina","Aiuto cuoco":"mise en place e supporto in cucina",Barista:"banco, caffetteria e cassa",Pizzaiolo:"impasto e forno",Lavapiatti:"lavaggio e riordino cucina"};
+function venueReply(ctx,t){
+ const r=ctx.r,m=mem(ctx.key),o=parse(t),P=[];m.n++;
+ if(o.bye)return[pick(["A dopo, grazie!","Ottimo, ci sentiamo."])];
+ if(o.money!=null&&o.money>r.pay){
+  if(!m.bumped){m.bumped=true;m.pay=r.pay;P.push(`Il budget per il turno è ${r.pay} €. Se riesci a fermarti fino a chiusura posso arrivare a ${r.pay+5} €.`)}
+  else{P.push(`Più di ${r.pay+5} € non riesco, mi dispiace. Per il resto sono flessibile.`)}
+ }else if(o.money!=null){P.push(`Perfetto, ${r.pay} € a turno, pagati a fine serata.`)}
+ if(o.greet&&m.n===1)P.push(`Buongiorno! Qui ${r.venue}. Cerchiamo ${r.role.toLowerCase()}: ${r.when.toLowerCase()}.`);
+ if(o.whatQ)P.push(`Si tratta di ${TASKS[r.role]||"supporto in sala"}, in una squadra di quattro o cinque persone.`);
+ if(o.whenQ||o.availQ&&!o.yes)P.push(`Il turno è ${r.when.toLowerCase()}.`);
+ if(o.payQ&&o.money==null)P.push(`${r.pay} € a turno, pagati a fine serata in contanti o bonifico, come preferisci.`);
+ if(o.whereQ)P.push(`Siamo a circa ${r.dist} da te. Appena confermi ti mando la posizione esatta.`);
+ if(o.mealQ)P.push("Sì, il pasto è incluso prima del servizio.");
+ if(o.dressQ)P.push(/Cuoc|cuoc|Pizz|Lava/.test(r.role)?"Giacca e scarpe antiscivolo; la giacca ve la forniamo noi.":"Camicia bianca e pantaloni neri; il grembiule lo mettiamo noi.");
+ if(o.docsQ)P.push("Va bene la ricevuta occasionale; se preferisci un contratto breve lo prepariamo.");
+ if(o.expQ)P.push("Sì, ci interessa: quanti anni di esperienza hai e dove hai lavorato?");
+ if(o.langQ)P.push("Serve l’italiano; l’inglese è un plus perché abbiamo clienti stranieri.");
+ if(/ann[oi]\b|esperienz/.test(t.toLowerCase())&&!o.expQ)P.push(pick(["Ottimo, è proprio il profilo che cerchiamo.","Bene, ci fa piacere."]));
+ if(o.no){const q=REQUESTS.find(x=>x.id===r.id);if(q&&q.state==="new")q.state="no";m.agreed=false;return["Peccato, grazie per avermelo detto. Sarà per la prossima volta."]}
+ if(o.yes||o.availQ&&/ci sono|accetto|sono libero|sono libera|posso/.test(t.toLowerCase())){
+  if(!m.agreed){m.agreed=true;const q=REQUESTS.find(x=>x.id===r.id);if(q&&q.state==="new")q.state="ok";P.push(`Fantastico, allora siamo d’accordo: ${r.when.toLowerCase()}, ${m.pay||r.pay} €.`);P.push("Ti aspettiamo 15 minuti prima per le consegne. Grazie!");return P}
+  P.push(pick(["Perfetto, ricevuto.","Tutto a posto."]))
+ }
+ if(o.thanks)P.push("Grazie a te!");
+ if(!P.length)P.push(pick(["Capito. Hai bisogno di altre informazioni sul turno?","Ok. Se ti va bene posso confermarti: ci sei?","Chiaro, dimmi pure se ti serve altro."]));
+ return P;
+}
+function openChat(ctx){
+ delete CH[ctx.key];S.cctx=ctx;S.typing=false;
+ S.chat=ctx.kind==="w"?[["them",pick(["Ciao! Dimmi pure, di che turno hai bisogno?","Buongiorno! Dimmi pure, che servizio devo coprire?"])]]
+  :[["them",`Buongiorno, siamo ${ctx.r.venue}. Ti scriviamo per il turno di ${ctx.r.role.toLowerCase()}: ${ctx.r.when.toLowerCase()}. Sei ancora disponibile?`]];
+ S.sheet="chat";
+}
+
 /* ---------- Azioni ---------- */
 shell.addEventListener("click",e=>{
  const el=e.target.closest("[data-act]");if(!el)return;
@@ -583,7 +714,8 @@ shell.addEventListener("click",e=>{
   case "geo":useGeo();return;
   case "tcall":toast("Nell’app vera parte la chiamata al numero del lavoratore.");return;
   case "twa":toast("Nell’app vera si apre WhatsApp con un messaggio già pronto.");return;
-  case "chat":{const w=WORKERS.find(x=>x.id===S.profile);S.chat=[["them","Ciao! Dimmi pure, di che turno hai bisogno?"]];S.sheet="chat";break}
+  case "chat":{const w=WORKERS.find(x=>x.id===S.profile);openChat({kind:"w",key:"w"+w.id,title:w.name,w});break}
+  case "reqchat":{const r=REQUESTS.find(x=>x.id===+v);openChat({kind:"v",key:"r"+r.id,title:r.venue,r});break}
   case "mkworker":createProfile("worker");return;
   case "mkvenue":createProfile("venue");return;
   case "newrev":S.form=true;break;
@@ -603,8 +735,14 @@ shell.addEventListener("submit",e=>{
  e.preventDefault();
  if(e.target.dataset.act==="geoq"){const q=document.getElementById("addr").value.trim();if(q)geocode(q);return}
  const i=document.getElementById("msg");const t=i.value.trim();if(!t)return;
- S.chat.push(["me",t]);draw();
- setTimeout(()=>{if(S.sheet==="chat"){S.chat.push(["them","Sì, ci sono. A che ora ti serve?"]);draw()}},1000);
+ S.chat.push(["me",t]);S.typing=true;draw();
+ const ctx=S.cctx,parts=ctx?(ctx.kind==="w"?workerReply(ctx,t):venueReply(ctx,t)):["Ok."];
+ let delay=700+Math.min(t.length*18,900);
+ parts.forEach((txt,i)=>{
+  setTimeout(()=>{if(S.sheet!=="chat"||S.cctx!==ctx)return;
+   S.chat.push(["them",txt]);S.typing=i<parts.length-1;draw()},delay);
+  delay+=500+Math.min(txt.length*20,1100);
+ });
 });
 initReal();
 draw();
